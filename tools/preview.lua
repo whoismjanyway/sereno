@@ -268,11 +268,9 @@ for _, dev in ipairs(DEVICES) do
         }
         local model = Context.build(sources, { now = now, shelf_size = 10 })
         local status = { time = "19:48", battery = 82 }
-        Presenter.present(model, function(s) return s end, status)
-        local dash = { tasks = { { text = "Return library books" } }, week = { {}, {}, {}, { secs = 1800 }, {}, {}, { secs = 600, today = true } },
-            week_secs = 2400, goal = { today_secs = 600, goal_mins = 30, streak = 3 } }
-        local copy = Presenter.dashboard(function(s) return s end, status, now, dash)
-        local nodes = Dashboard.layout(t, Dashboard.view(model, dash, status), copy)
+        model.goal = { today_secs = 600, goal_mins = 30, streak = 3 }
+        local copy = Presenter.present(model, function(s) return s end, status)
+        local nodes = Dashboard.layout(t, model, copy)
         local problems = Layout.check(t, nodes)
         local file = string.format("%s/%s-%s.svg", out_dir, dev.id, state)
         render(t, nodes, file, dev.name .. " – " .. state)
