@@ -5,7 +5,7 @@ package.path = "tools/?.lua;" .. package.path
 local Msgids = require("msgids")
 local L10n = require("sereno/l10n")
 
-local LANGS = { "es" }
+local LANGS = { "es", "pt" }
 
 H.describe("translations")
 
