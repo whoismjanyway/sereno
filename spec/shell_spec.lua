@@ -110,7 +110,7 @@ test("the sleep screen fits every screen", function()
     end
 end)
 
-test("the Stats and Import tabs fit every screen", function()
+test("the Stats tab fits every screen", function()
     local Stats = require("sereno/stats/stats")
     local raw = { today = "2026-11-04", days = { ["2026-11-04"] = { secs = 4920, pages = 136 }, ["2026-11-02"] = { secs = 7800, pages = 210 } },
         dates = { "2026-11-04", "2026-11-03", "2026-11-02" }, total = { secs = 1123200, books = 48 },
@@ -121,17 +121,18 @@ test("the Stats and Import tabs fit every screen", function()
         local copy = Presenter.stats(model, function(s) return s end, { time = "9:41", battery = 80 }, ",", Stats.duration)
         fits(scr[1] .. " stats", t, ShellLayout.stats(t, model, copy))
         fits(scr[1] .. " stats empty", t, ShellLayout.stats(t, { empty = true, week = {} }, copy))
-        local items = {
-            { id = "wifi_send", icon = "wifi", title = "From a browser, over Wi-Fi", subtitle = "Drag books from your computer or phone into a page on the same Wi-Fi. KOReader stays open." },
-            { id = "calibre_connect", icon = "book.opened", title = "Calibre, wirelessly", subtitle = "Send books from calibre on your computer, then tap here." },
-            { id = "opds", glyph = "download", title = "Online catalogs (OPDS)", subtitle = "Free libraries and your own catalogs." },
-        }
-        local nodes = ShellLayout.import(t, items, Presenter.import(function(s) return s end, {}))
-        fits(scr[1] .. " import", t, nodes)
-        local taps = 0
-        for _k, n in ipairs(nodes) do if n.kind == "tap" and n.action.type == "import" then taps = taps + 1 end end
-        eq(taps, #items, scr[1] .. ": every way to import is on screen")
     end
+end)
+
+test("your own reading speed, from the statistics (#6)", function()
+    local Stats = require("sereno/stats/stats")
+    eq(Stats.sample({ read_secs = 600, percent = 0.5 }, 50000).words, 25000)
+    eq(Stats.sample({ read_secs = 600, pages = 200, read_pages = 50 }, 40000).words, 10000, "pages read when no percent")
+    eq(Stats.sample({ read_secs = 0, percent = 0.5 }, 50000), nil)
+    eq(Stats.sample({ read_secs = 600 }, nil), nil, "no word count yet")
+    eq(Stats.personalWpm({ a = { words = 4000, secs = 1200 } }), nil, "under half an hour: not yet")
+    eq(Stats.personalWpm({ a = { words = 5000, secs = 1200 }, b = { words = 7000, secs = 1200 } }), 300)
+    eq(Stats.personalWpm({ a = { words = 999999, secs = 2000 } }), 800, "kept plausible")
 end)
 
 test("reading statistics: streak, averages, time left", function()

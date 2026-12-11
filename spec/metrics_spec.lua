@@ -175,6 +175,19 @@ test("too little text gives no score", function()
     eq(Readability.scores(Readability.analyze("Hi there.", "en"), "en"), nil)
 end)
 
+test("French: spoken syllables and Kandel–Moles (#15)", function()
+    local cases = { maison = 2, parle = 1, ["écoutes"] = 2, ["réalité"] = 4, ["naïf"] = 2, beaucoup = 2,
+        ["Œuvre"] = 1, vie = 1, joue = 1, ["aujourd'hui"] = 3, ["château"] = 2, chat = 1, ["Noël"] = 2,
+        ["littérature"] = 4, ["élève"] = 2 }
+    for word, n in pairs(cases) do eq(Readability.syllablesFr(word), n, word) end
+    eq(Readability.language("fra"), "fr")
+    local text = string.rep("Le chat dort sur la chaise. Il fait beau aujourd'hui. Nous allons au parc avec les enfants. ", 15)
+    local sc = Readability.scores(Readability.analyze(text, "fr"), "fr")
+    eq(sc.ease_formula, "kandel_moles")
+    eq(sc.approximate, nil, "a formula made for French")
+    truthy(sc.ease > 80, "short sentences, short words: easy (" .. sc.ease .. ")")
+end)
+
 H.describe("analyzer")
 
 test("analyses the sample EPUB end to end", function()

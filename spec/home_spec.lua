@@ -144,89 +144,119 @@ local CASES = {
 
 local Dashboard = require("sereno/home/dashboard")
 
-local function dashboard(t, history, new, dash)
-    local m = Context.build(sources(history, new), { now = EVENING })
-    local status = { time = "1:15", battery = 81 }
-    Presenter.present(m, identity, status)
-    dash = dash or {}
-    local copy = Presenter.dashboard(identity, status, EVENING, dash)
-    return Dashboard.layout(t, Dashboard.view(m, dash, status), copy), copy
+local function home(t, history, new, goal, to_read)
+    local src = sources(history, new)
+    if to_read then src.to_read = function() return to_read end end
+    local m = Context.build(src, { now = EVENING })
+    m.goal = goal
+    local copy = Presenter.present(m, identity, { time = "1:15", battery = 81 })
+    return Dashboard.layout(t, m, copy), copy, m
 end
 
-local WEEK = { {}, {}, {}, { secs = 2400 }, {}, {}, { secs = 0, today = true } }
-local DASH_CASES = {
-    { "empty tiles", {} },
-    { "full tiles", { tasks = { { text = "Return the library books before Friday afternoon" }, { text = "Buy a reading lamp" },
-        { text = "Call Ana" }, { text = "Ticked", done = true } }, week = WEEK, week_secs = 2400, wifi = true,
-        goal = { today_secs = 720, goal_mins = 30, streak = 4 } } },
-    { "goal met", { goal = { today_secs = 5400, goal_mins = 30, streak = 1 }, wifi = false } },
+local GOALS = {
+    { "no goal", nil },
+    { "goal", { today_secs = 720, goal_mins = 30, streak = 4 } },
+    { "goal met", { today_secs = 5400, goal_mins = 30, streak = 1 } },
 }
 
-for _i, d in ipairs(DEVICES) do
+local SCREENS = {}
+for _i, d in ipairs(DEVICES) do SCREENS[#SCREENS + 1] = d end
+-- landscape (#12)
+SCREENS[#SCREENS + 1] = { width = 1448, height = 1072, dpi = 300 }
+SCREENS[#SCREENS + 1] = { width = 800, height = 600, dpi = 167 }
+
+for _i, d in ipairs(SCREENS) do
     for state, case in pairs(CASES) do
-        for _k, dc in ipairs(DASH_CASES) do
-            test(string.format("%dx%d @%d %s, %s: the tiles fit, nothing overlaps", d.width, d.height, d.dpi, state, dc[1]), function()
+        for _k, g in ipairs(GOALS) do
+            test(string.format("%dx%d @%d %s, %s: the home screen fits, nothing overlaps", d.width, d.height, d.dpi, state, g[1]), function()
                 local t = Theme.new(d)
-                local nodes = dashboard(t, case[1], case[2], dc[2])
+                local nodes = home(t, case[1], case[2], g[2])
                 local problems = Layout.check(t, nodes)
                 eq(#problems, 0, table.concat(problems, "; "))
                 local ids = {}
                 for _j, n in ipairs(nodes) do ids[n.id or ""] = n end
-                for _j, id in ipairs({ "hero_tile", "library_tile", "apps_tile", "next_tile", "tasks_tile", "goal_tile", "week_tile",
-                    "date", "status_right", "btn_settings", "btn_apps", "btn_add" }) do
-                    truthy(ids[id], id .. " shown")
+                truthy(ids.status_right and ids.nav_home and ids.nav_library and ids.nav_stats and ids.nav_search, "header and 4 tabs")
+                if state ~= "empty" then truthy(ids.hero_cover and ids.hero_title and ids.hero_tap, "the book") end
+                if state == "reading" then truthy(ids.shelf_cover_1, "the shelf") end
+                if g[2] then truthy(ids.today_line and ids.today_bar, "today") end
+                for _j, n in ipairs(nodes) do
+                    if n.kind ~= "tap" and n.y and n.h then
+                        truthy(n.y + n.h <= t.height and n.x + n.w <= t.width + 1, n.id .. " on screen")
+                    end
                 end
-                if state == "reading" then truthy(ids.hero_cover and ids.hero_title, "the book") end
             end)
         end
     end
 end
 
-test("every tap target on the home tiles has an action and is touch-sized", function()
+test("every tap target on the home screen has an action and is touch-sized", function()
     local t = Theme.new(DEVICES[1])
-    local nodes = dashboard(t, { "gatsby", "pride" }, { "frank" }, DASH_CASES[2][2])
-    local taps, targets = 0, {}
+    local nodes = home(t, { "gatsby", "pride" }, { "frank" }, GOALS[2][2])
+    local targets = {}
     for _j, n in ipairs(nodes) do
         if n.kind == "tap" then
-            taps = taps + 1
             truthy(n.action and n.action.type, "action")
             truthy(n.h >= t.touch * 0.99 and n.w >= t.touch * 0.99, n.id .. " size")
             targets[n.action.target or n.action.type] = true
         end
     end
-    for _j, k in ipairs({ "open", "library", "apps", "tasks", "goal", "stats", "settings", "import", "search", "controls", "wifi", "refresh" }) do
+    for _j, k in ipairs({ "open", "library", "goal", "stats", "search", "controls", "home" }) do
         truthy(targets[k], k .. " reachable")
     end
 end)
 
-test("the tiles say what's there", function()
+test("the home screen says what's there", function()
     local t = Theme.new(DEVICES[3])
-    local nodes, copy = dashboard(t, { "gatsby" }, { "frank" }, DASH_CASES[2][2])
+    local nodes = home(t, { "gatsby" }, { "frank" }, GOALS[2][2])
     local texts = {}
     for _j, n in ipairs(nodes) do if n.kind == "text" then texts[n.id] = n.text end end
-    eq(copy.date, "Monday 2 November 2026")
+    eq(texts.hero_label, "CONTINUE READING")
     eq(texts.hero_title, "The Great Gatsby")
-    eq(texts.hero_percent, "38%")
-    eq(texts.next_title, "Frankenstein; or, The Modern Prometheus")
-    eq(texts.task_1, "Return the library books before Friday afternoon", "open tasks only")
-    eq(texts.goal_heading, "Today")
-    eq(texts.goal_minutes, "12")
-    eq(texts.goal_of, "of 30 min")
-    eq(texts.goal_line, "4 days in a row")
-    eq(texts.week_total, "40 min reading")
-    local empty = dashboard(t, {}, {}, {})
+    eq(texts.today_line, "12 of 30 min · 4 days in a row")
+    truthy(texts.shelf_title_1, "a shelf")
+    local met = home(t, {}, {}, GOALS[3][2])
+    for _j, n in ipairs(met) do
+        if n.id == "today_line" then eq(n.text, "Goal reached") end
+        if n.id == "today_bar" then eq(n.fraction, 1, "the bar stops full") end
+    end
+    local empty = home(t, {}, {}, nil)
     local e = {}
     for _j, n in ipairs(empty) do if n.kind == "text" then e[n.id] = n.text end end
-    eq(e.hero_heading, "No books yet")
-    eq(e.tasks_empty, "No tasks")
-    eq(e.week_total, "0 min reading")
-    eq(e.goal_minutes, "0")
-    eq(e.goal_line, "Read a little to start a streak")
-    local met = dashboard(t, {}, {}, DASH_CASES[3][2])
-    for _j, n in ipairs(met) do
-        if n.id == "goal_line" then eq(n.text, "Goal reached ✓") end
-        if n.id == "goal_bar" then eq(n.fraction, 1, "the bar stops full") end
+    eq(e.empty_title, "Your library is empty")
+end)
+
+test("D-pad: every tap target on every screen can be reached (#11)", function()
+    local Focus = require("sereno/ui/focus")
+    local function reach(nodes, name)
+        local targets = Focus.targets(nodes)
+        local seen, queue = { [1] = true }, { 1 }
+        while #queue > 0 do
+            local i = table.remove(queue, 1)
+            for _k, dir in ipairs({ "up", "down", "left", "right" }) do
+                local j = Focus.move(targets, i, dir)
+                if j and not seen[j] then seen[j] = true queue[#queue + 1] = j end
+            end
+        end
+        for i, n in ipairs(targets) do truthy(seen[i], name .. ": " .. (n.id or "?") .. " reachable") end
     end
+    for _i, d in ipairs(SCREENS) do
+        for state, case in pairs(CASES) do
+            reach(home(Theme.new(d), case[1], case[2], GOALS[2][2]), d.width .. "x" .. d.height .. " " .. state)
+        end
+    end
+    local targets = Focus.targets({ { kind = "tap", id = "a", x = 0, y = 0, w = 10, h = 10, action = {} },
+        { kind = "tap", id = "b", x = 20, y = 0, w = 10, h = 10, action = {} },
+        { kind = "tap", id = "c", x = 0, y = 20, w = 10, h = 10, action = {} } })
+    eq(targets[Focus.move(targets, 1, "right")].id, "b")
+    eq(targets[Focus.move(targets, 1, "down")].id, "c")
+    eq(Focus.move(targets, 1, "up"), 1, "nothing above: stays")
+end)
+
+test("a collection you pick fills the shelf before new books (#8)", function()
+    local t = Theme.new(DEVICES[3])
+    local _n, _c, m = home(t, { "gatsby" }, { "frank" }, nil, { "missing", "s2" })
+    eq(m.shelf[1].file, "s2")
+    eq(m.shelf[1].reason, "to_read")
 end)
 
 test("wrapping shortens instead of overflowing", function()

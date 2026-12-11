@@ -129,7 +129,7 @@ test("taps open books, and the tabs stay in Sereno", function()
         end
     end
     -- every tab is a Sereno screen: KOReader's file manager is never asked
-    for _i, tab in ipairs({ "library", "history", "stats", "import", "search", "home" }) do
+    for _i, tab in ipairs({ "library", "stats", "search", "home" }) do
         truthy(tapWhere(function(a) return a.type == "nav" and a.target == tab end), "tab " .. tab)
         eq(home.tab, tab)
         eq(S.shown[#S.shown], home, "still the same Sereno window")
@@ -155,101 +155,51 @@ test("taps open books, and the tabs stay in Sereno", function()
     truthy(#S.opened >= 1, "a book was opened")
 end)
 
-test("Stats reads KOReader's statistics database; Import opens KOReader's plugins", function()
-    local fm = package.loaded["apps/filemanager/filemanager"].instance
-    local opened = {}
-    fm.calibre = {}
-    fm.opds = { onShowOPDSCatalog = function() opened[#opened + 1] = "opds" end }
+test("Stats reads KOReader's statistics database; Today and the daily goal; the Home key", function()
     local p = Sereno:new{ ui = newUI("filemanager") }
-    -- no database: a friendly empty state
-    local stats = p:readingStats()
-    eq(stats.empty, true)
-    local home = p:showHome("import")
-    local ids = {}
-    for _i, it in ipairs(home.import_items) do ids[#ids + 1] = it.id end
-    eq(table.concat(ids, ","), "wifi_send,calibre_connect,opds")
-    local n0 = #S.events
-    home.on_action({ type = "import", id = "calibre_connect" }, home)
-    eq(S.events[n0 + 1], "StartWirelessConnection", "KOReader's calibre plugin connects")
-    home.on_action({ type = "import", id = "opds" }, home)
-    eq(opened[1], "opds", "KOReader's OPDS browser")
-    fm.calibre, fm.opds = nil, nil
-end)
-
-test("home tiles: tasks you add, tick and clear; Apps; a daily goal you choose", function()
-    local p = Sereno:new{ ui = newUI("filemanager") }
-    p.settings:delSetting("tasks")
     p.settings:delSetting("daily_goal")
+    -- no database: a friendly empty state
+    eq(p:readingStats().empty, true)
     local home = p:showHome()
     local ids = {}
     for _i, n in ipairs(home.nodes) do ids[n.id or ""] = n end
-    truthy(ids.tasks_tile and ids.goal_tile and ids.week_tile and ids.hero_tile, "the tiles")
-    eq(ids.tasks_empty.text, "No tasks")
-    local function tapAction(pred)
-        for _i, n in ipairs(home.nodes) do
-            if n.kind == "tap" and pred(n.action) then home:onTap(nil, { pos = { x = n.x + 1, y = n.y + 1 } }) return n end
-        end
-    end
-    truthy(tapAction(function(a) return a.target == "tasks" end), "Tasks tile")
-    eq(home.tab, "tasks")
+    eq(ids.today_line.text, "0 of 30 min")
     local shown = #S.shown
-    truthy(tapAction(function(a) return a.type == "task_add" end), "Add a task")
-    local dialog = S.shown[shown + 1]
-    dialog.getInputText = function() return "  Return library books  " end
-    dialog.buttons[1][2].callback()
-    p:taskAction({ type = "task_add" }, home)
-    S.shown[#S.shown].getInputText = function() return "Buy a lamp" end
-    S.shown[#S.shown].buttons[1][2].callback()
-    local tasks = p.settings:readSetting("tasks")
-    eq(#tasks, 2)
-    eq(tasks[1].text, "Buy a lamp", "newest first")
-    eq(tasks[2].text, "Return library books", "trimmed")
-    tapAction(function(a) return a.type == "task_toggle" and a.index == 1 end)
-    eq(p.settings:readSetting("tasks")[1].done, true)
-    truthy(tapAction(function(a) return a.type == "task_clear" end), "Clear done appears once something is ticked")
-    eq(#p.settings:readSetting("tasks"), 1)
     for _i, n in ipairs(home.nodes) do
-        if n.hold_action and n.hold_action.type == "task_delete" then home:onHold(nil, { pos = { x = n.x + 1, y = n.y + 1 } }) break end
+        if n.kind == "tap" and n.action.type == "goal" then home:onTap(nil, { pos = { x = n.x + 1, y = n.y + 1 } }) end
     end
-    eq(#p.settings:readSetting("tasks"), 0, "hold deletes")
-    home:showTab("apps")
-    local apps = 0
-    for _i, n in ipairs(home.nodes) do if n.id and n.id:match("^app_tap_") then apps = apps + 1 end end
-    eq(apps, 9)
-    home:showTab("home")
-    shown = #S.shown
-    tapAction(function(a) return a.type == "goal" end)
     local picker = S.shown[shown + 1]
     eq(picker.title, "Read every day for…")
     picker.buttons[2][1].callback() -- 45 min
     eq(p.settings:readSetting("daily_goal"), 45)
-    eq(p:dashboardData().goal.goal_mins, 45)
+    eq(p:goalData().goal_mins, 45)
+    for _i, n in ipairs(home.nodes) do if n.id == "today_line" then eq(n.text, "0 of 45 min") end end
     p.settings:delSetting("daily_goal")
-    p.settings:delSetting("tasks")
-end)
-
-test("Send over Wi-Fi: the screen starts a server, keeps the reader awake, stops on close", function()
-    local p = Sereno:new{ ui = newUI("filemanager") }
-    -- this luajit has no LuaSocket: the row says so and the screen still opens safely
-    local fake_listener = { settimeout = function() end, accept = function() end, close = function(self) self.closed = true end }
-    package.loaded["socket"] = {
-        bind = function() return fake_listener end,
-        udp = function() return { setpeername = function() end, getsockname = function() return "192.168.1.50" end, close = function() end } end,
-    }
-    p.can_transfer = nil
-    truthy(p:canTransfer(), "LuaSocket found")
-    local standby = S.standby or 0
-    local scheduled = #S.scheduled
-    local screen = p:showTransfer()
-    eq(S.standby, standby + 1, "the reader stays awake")
-    for i = scheduled + 1, #S.scheduled do S.scheduled[i]() end
-    local url
-    for _i, n in ipairs(screen.nodes) do if n.id == "url" then url = n.text end end
-    eq(url, "http://192.168.1.50:8181")
-    screen:onClose()
-    truthy(fake_listener.closed, "the server stops with its screen")
-    eq(S.standby, standby, "and the reader may sleep again")
-    package.loaded["socket"] = nil
+    -- the Home key (#9): in the file browser, Sereno's home screen; in a book, KOReader closes the book
+    p:closeHome()
+    eq(p:onHome(), true)
+    truthy(S.shown[#S.shown].name == "sereno_home" or S.shown[#S.shown].tab, "the home screen")
+    home = S.shown[#S.shown]
+    home:showTab("library")
+    home:onGoHome()
+    eq(home.tab, "home", "on the home screen, the key goes back to the first tab")
+    local reader = Sereno:new{ ui = newUI("reader") }
+    eq(reader:onHome(), nil, "in a book the event is KOReader's")
+    p.settings:saveSetting("home_key", false)
+    eq(p:onHome(), nil, "off: KOReader's home folder")
+    p.settings:delSetting("home_key")
+    -- the D-pad (#11): the ring moves, Press opens what's focused
+    home:showTab("home")
+    home:onFocusMove("down")
+    truthy(home.focus, "a focus ring")
+    local before = #S.opened
+    for i, n in ipairs(home.targets) do if n.action.type == "open" then home.focus = i break end end
+    home:onActivate()
+    eq(#S.opened, before + 1, "Press opens the focused book")
+    -- the shelf collection menu (#8)
+    local items = p:shelfMenu()
+    eq(items[1].text, "New books (no collection)")
+    p:closeHome()
 end)
 
 test("Exit leaves KOReader: Sereno's windows close with the file manager", function()
@@ -533,14 +483,48 @@ test("the text panel: Layout tab, and Themes you can save and delete", function(
     local id = p:saveTheme("Night reading")
     eq(#p:themes(), 4)
     panel:redraw()
-    local held = false
+    -- the current theme has a tick and "Current Theme", like the Kindle
+    local checks, currents = 0, 0
     for _i, n in ipairs(panel.nodes) do
-        if n.kind == "tap" and n.hold_action and n.hold_action.id == id then held = true end
+        if (n.id or ""):match("^theme_check_") then checks = checks + 1 end
+        if (n.id or ""):match("^theme_current_") then currents = currents + 1 end
     end
-    truthy(held, "your own theme can be held")
+    truthy(checks >= 1 and checks == currents, "the current theme is ticked")
+    -- Manage Themes: rename or delete your own
+    local shown = #S.shown
+    truthy(tapOn(panel, function(a) return a.type == "themes_manage" end), "Manage Themes")
+    local dialog = S.shown[shown + 1]
+    eq(dialog.title, "Manage Themes")
+    eq(dialog.buttons[1][1].text, "Night reading")
+    dialog.buttons[1][2].callback()
+    local rename = S.shown[#S.shown]
+    rename.getInputText = function() return " Evening " end
+    rename.buttons[1][2].callback()
+    eq(p:findTheme(id).name, "Evening")
     p:deleteTheme(id)
     eq(#p:themes(), 3)
     truthy(tapOn(panel, function(a) return a.type == "theme_save" end), "save button")
+    package.loaded["fontlist"] = nil
+end)
+
+test("the text panel: More tab, pages or locations, paragraphs, KOReader's own settings", function()
+    local ui, events = panelUI()
+    local p = Sereno:new{ ui = ui }
+    p.settings:delSetting("position")
+    local panel = p:showPagePanel("more")
+    eq(panel.tab, "more")
+    truthy(tapOn(panel, function(a) return a.type == "position" and a.value == "locations" end), "Locations")
+    eq(p.settings:readSetting("position"), "locations")
+    truthy(tapOn(panel, function(a) return a.type == "position" and a.value == "pages" end), "Pages")
+    eq(p.settings:readSetting("position"), nil)
+    truthy(tapOn(panel, function(a) return a.key == "book_style" and a.value == false end), "Publisher paragraphs")
+    eq(p:currentSpec().book_style, false)
+    local opened = false
+    ui.config = { onShowConfigMenu = function() opened = true end }
+    local ticks = #S.scheduled
+    truthy(tapOn(panel, function(a) return a.type == "koreader_config" end), "KOReader's settings")
+    for i = ticks + 1, #S.scheduled do S.scheduled[i]() end
+    truthy(opened, "KOReader's own bottom menu")
     package.loaded["fontlist"] = nil
 end)
 
@@ -559,7 +543,8 @@ test("the panel fits every screen and tab without overlaps", function()
         local t = Theme.new(screen)
         local values = ReaderLayout.compute(screen, "normal")
         values.font = "Font 1"
-        for _j, opts in ipairs({ { tab = "themes" }, { tab = "font" }, { tab = "font", font_list = true }, { tab = "layout" } }) do
+        for _j, opts in ipairs({ { tab = "themes" }, { tab = "font" }, { tab = "font", font_list = true }, { tab = "layout" },
+            { tab = "more" }, { tab = "more", position = "locations" } }) do
             opts.fonts, opts.themes = fonts, themes
             local nodes, top = Panel.layout(t, values, nil, opts)
             local name = scr[1] .. "x" .. scr[2] .. " " .. opts.tab .. (opts.font_list and " list" or "")
@@ -568,87 +553,6 @@ test("the panel fits every screen and tab without overlaps", function()
             eq(#problems, 0, name .. ": " .. table.concat(problems, "; "))
         end
     end
-end)
-
-test("Aa in the bars: the drop-down with sliders, under the top bar", function()
-    local ui, events = readerAaUI()
-    local p = Sereno:new{ ui = ui }
-    p.settings:delSetting("panel_tab")
-    p.settings:saveSetting("reading_spec", { page = "normal" })
-    -- panels left open by the tests before
-    for _i, w in ipairs(S.shown) do if w.name == "sereno_page_panel" then w:onCloseWidget() end end
-    local chrome = p:showChrome()
-    local aa
-    for _i, n in ipairs(chrome.nodes) do if n.kind == "tap" and n.action.type == "panel" then aa = n end end
-    chrome:onTap(nil, { pos = { x = aa.x + 1, y = aa.y + 1 } })
-    local panel = S.shown[#S.shown]
-    local names = {}
-    for _i, w in ipairs(S.shown) do names[#names + 1] = tostring(w.name) end
-    eq(panel.tab, "quick")
-    truthy(panel.top >= aa.y + aa.h, "under the top bar")
-    truthy(panel.bottom < 1448 * 0.75, "the page and the bottom bar stay visible")
-    truthy(#S.closed == 0 or S.closed[#S.closed] ~= chrome, "the bars stay open")
-    local circle
-    for _i, n in ipairs(chrome.nodes) do if n.id == "tool_panel_circle" then circle = n end end
-    eq(circle.fill, "text", "Aa is filled while the panel is open")
-    -- − / + and a tap on the track
-    local before = #events
-    truthy(tapOn(panel, function(a) return a.type == "step" and a.key == "spacing" and a.delta == 1 end), "spacing +")
-    eq(events[before + 1].name, "SetLineSpace")
-    eq(p:currentSpec().spacing, 115)
-    truthy(tapOn(panel, function(a) return a.type == "step" and a.key == "margin" and a.delta == -1 end), "margins −")
-    eq(p:currentSpec().margin, 4)
-    eq(events[#events].name, "SetPageMargins")
-    for _i, n in ipairs(panel.nodes) do
-        if n.kind == "tap" and n.action.type == "seek" and n.action.key == "pt" then
-            panel:onTap(nil, { pos = { x = n.action.x1, y = n.y + 1 } })
-        end
-    end
-    eq(p:currentSpec().pt, 10, "the end of the track is the largest size")
-    truthy(tapOn(panel, function(a) return a.key == "align" and a.value == "publisher" end), "Publisher")
-    eq(p:currentSpec().align, "publisher")
-    -- a theme puts the page's own spacing and margins back
-    truthy(tapOn(panel, function(a) return a.type == "advanced" end), "Advanced")
-    eq(panel.tab, "font", "the full panel")
-    eq(panel.bottom, 1448, "at the bottom")
-    tapOn(panel, function(a) return a.type == "tab" and a.tab == "themes" end)
-    tapOn(panel, function(a) return a.type == "theme" and a.id == "standard" end)
-    eq(p:currentSpec().spacing, nil)
-    eq(p:currentSpec().margin, nil)
-    panel:onClose()
-    for _i, n in ipairs(chrome.nodes) do if n.id == "tool_panel_circle" then circle = n end end
-    eq(circle.fill, nil, "Aa empty again")
-    chrome:onClose()
-    package.loaded["fontlist"] = nil
-end)
-
-test("the Aa drop-down fits every screen", function()
-    local Panel = require("sereno/reader/panel")
-    local Theme = require("sereno/ui/theme")
-    local ReaderLayout = require("sereno/reader/layout")
-    local ChromeLayout = require("sereno/reader/chrome")
-    local fonts = {}
-    for i = 1, 12 do fonts[i] = { name = "Font with a long name " .. i } end
-    for _i, scr in ipairs({ { 600, 800, 167 }, { 758, 1024, 212 }, { 1072, 1448, 300 }, { 1236, 1648, 300 }, { 1860, 2480, 300 }, { 1448, 1072, 300 } }) do
-        local screen = { width = scr[1], height = scr[2], dpi = scr[3] }
-        local t = Theme.new(screen)
-        local _n, geo = ChromeLayout.layout(t, { percent = 0.1, page_label = "141", total_label = "3,255" }, { home = "Back to My Books" })
-        for _j, spec in ipairs({ { page = "normal" }, { page = "normal", pt = 10, spacing = 160, margin = 9, align = "publisher" } }) do
-            local values = ReaderLayout.compute(screen, spec)
-            values.font = "Font with a long name 1"
-            for _k, list in ipairs({ false, true }) do
-                local nodes, top, bottom = Panel.layout(t, values, nil, { tab = "quick", top = geo.top_h, bottom_limit = geo.bottom_y, fonts = fonts, font_list = list })
-                local name = scr[1] .. "x" .. scr[2] .. (list and " fonts" or "")
-                eq(top, geo.top_h)
-                truthy(bottom < geo.bottom_y, name .. ": above the bottom bar (" .. bottom .. " < " .. geo.bottom_y .. ")")
-                local problems = require("sereno/home/layout").check(t, nodes)
-                eq(#problems, 0, name .. ": " .. table.concat(problems, "; "))
-            end
-        end
-    end
-    local PanelWidget = require("sereno/reader/panelwidget")
-    eq(PanelWidget.seekValue({ x0 = 100, x1 = 200, min = 80, max = 160, step = 5 }, 150), 120)
-    eq(PanelWidget.seekValue({ x0 = 100, x1 = 200, min = 1, max = 9, step = 1 }, 0), 1)
 end)
 
 test("a short selection menu, through KOReader's public hooks", function()

@@ -65,6 +65,7 @@ end
 --[[--
 @tparam table sources
   history()         -> list of files, most recent first
+  to_read()         -> files of the collection that feeds the shelf (optional)
   book_info(file)   -> { title, authors, series, series_index, percent, status, been_opened } or nil if missing
   new_books(n)      -> list of unopened files, newest first (optional)
   metrics(file)     -> cached metrics record or nil (optional)
@@ -122,6 +123,13 @@ function Context.build(sources, opts)
         end
     end
     for _i, book in ipairs(in_progress) do add(book, "in_progress") end
+    -- a collection you picked ("To read", say), in its own order, before new books
+    for _i, file in ipairs(sources.to_read and sources.to_read() or {}) do
+        if sources.book_info(file) then
+            local book = Context.describe(file, sources, opts)
+            if not isFinished(book) then add(book, "to_read") end
+        end
+    end
     for _i, file in ipairs(new_files) do
         if sources.book_info(file) then add(Context.describe(file, sources, opts), "new") end
     end

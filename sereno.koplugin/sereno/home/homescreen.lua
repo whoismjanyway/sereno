@@ -15,6 +15,7 @@ The clock line repaints once a minute through the refresh coordinator.
 local Browse = require("sereno/shell/browse")
 local Context = require("sereno/home/context")
 local Dashboard = require("sereno/home/dashboard")
+local Focus = require("sereno/ui/focus")
 local Layout = require("sereno/home/layout")
 local Painter = require("sereno/ui/painter")
 local Presenter = require("sereno/home/presenter")
@@ -50,7 +51,7 @@ function HomeScreen:init()
         scale_by_size = function(n) return Screen:scaleBySize(n) end,
     }
     self.painter = Painter.new(self.theme, self.sources and self.sources.cover)
-    self.states = { library = {}, history = {}, collections = {}, search = {}, stats = {}, import = {}, apps = {}, tasks = {} }
+    self.states = { library = {}, history = {}, collections = {}, search = {}, stats = {} }
     if Device:isTouchDevice() then
         self.ges_events = {
             Tap = { GestureRange:new{ ges = "tap", range = self.dimen } },
@@ -59,9 +60,28 @@ function HomeScreen:init()
         }
     end
     if Device:hasKeys() then
-        self.key_events = { Close = { { Device.input.group.Back } } }
+        self.key_events = {
+            Close = { { Device.input.group.Back } },
+            -- the Home key goes back to the first tab
+            GoHome = { { "Home" } },
+        }
+        -- without a touch screen, the D-pad moves a focus ring and Press activates (#11)
+        if Device:hasDPad() then
+            self.key_events.FocusUp = { { "Up" }, event = "FocusMove", args = "up" }
+            self.key_events.FocusDown = { { "Down" }, event = "FocusMove", args = "down" }
+            self.key_events.FocusLeft = { { "Left" }, event = "FocusMove", args = "left" }
+            self.key_events.FocusRight = { { "Right" }, event = "FocusMove", args = "right" }
+            self.key_events.Activate = { { "Press" } }
+            self.key_events.FocusHold = { { "Menu" } }
+            self.use_focus = not Device:isTouchDevice()
+        end
     end
     self:build()
+end
+
+function HomeScreen:onGoHome()
+    if self.tab ~= "home" then self:showTab("home") end
+    return true
 end
 
 --- Kept for callers that measure with the home screen's fonts.
@@ -93,30 +113,15 @@ function HomeScreen:build()
             page_method = opts.page_method, wpm = opts.wpm,
             shelf_size = self.theme.columns >= 8 and 10 or 8,
         })
-        Presenter.present(self.model, _, status, opts.thousands)
-        local Stats = require("sereno/stats/stats")
-        local dash = self.sources.dashboard and self.sources.dashboard() or {}
-        local view = Dashboard.view(self.model, dash, status)
-        local copy = Presenter.dashboard(_, status, self.model.date, dash, Stats.duration)
-        self.nodes = Dashboard.layout(self.theme, view, copy)
+        self.model.goal = self.sources.goal and self.sources.goal() or nil
+        local copy = Presenter.present(self.model, _, status, opts.thousands)
+        self.nodes = Dashboard.layout(self.theme, self.model, copy)
         self.paging = nil
-    elseif self.tab == "apps" then
-        self.nodes = ShellLayout.apps(self.theme, Presenter.apps(_, status))
-        self.paging = nil
-    elseif self.tab == "tasks" then
-        local tasks = self.sources.tasks and self.sources.tasks() or {}
-        self.nodes, self.paging = ShellLayout.tasks(self.theme, tasks, Presenter.tasks(_, status), self.states.tasks.page)
-        self.states.tasks.page = self.paging.page
     elseif self.tab == "stats" then
         local Stats = require("sereno/stats/stats")
         self.stats_model = (self.sources.reading_stats and self.sources.reading_stats()) or { empty = true, week = {} }
         local copy = Presenter.stats(self.stats_model, _, status, opts.thousands, Stats.duration)
         self.nodes = ShellLayout.stats(self.theme, self.stats_model, copy)
-        self.paging = nil
-    elseif self.tab == "import" then
-        local copy = Presenter.import(_, status)
-        self.import_items = self.sources.import_items and self.sources.import_items() or {}
-        self.nodes = ShellLayout.import(self.theme, self.import_items, copy)
         self.paging = nil
     else
         local state = self.states[self.tab]
@@ -124,6 +129,12 @@ function HomeScreen:build()
         local copy = Presenter.browse(self.browse, _, status, opts.thousands)
         self.nodes, self.paging = ShellLayout.browse(self.theme, self.browse, copy, state.page)
         state.page = self.paging.page
+    end
+    -- the focus targets of this screen; a new screen starts at its first target
+    self.targets = Focus.targets(self.nodes)
+    if self.use_focus or self.focus then
+        if not self.focus or self.focus > #self.targets or self.focus_tab ~= self.tab then self.focus = #self.targets > 0 and 1 or nil end
+        self.focus_tab = self.tab
     end
     self.status_index = nil
     self.status_bottom = 0
@@ -135,7 +146,7 @@ function HomeScreen:build()
     end
 end
 
---- Shows a tab ("home", "library", "history", "collections", "search").
+--- Shows a tab ("home", "library", "collections", "stats", "search").
 function HomeScreen:showTab(tab)
     self.tab = tab
     self:build()
@@ -146,6 +157,32 @@ function HomeScreen:paintTo(bb, x, y)
     self.dimen.x, self.dimen.y = x, y
     bb:paintRect(x, y, self.dimen.w, self.dimen.h, Painter.INK.paper)
     self.painter:paint(bb, self.nodes, x, y)
+    local n = self.focus and self.targets and self.targets[self.focus]
+    if n then self.painter:paint(bb, { Focus.ring(n, math.max(3, self.theme.rule * 2)) }, x, y) end
+end
+
+--- The D-pad: move the focus ring to the nearest target that way.
+function HomeScreen:onFocusMove(dir)
+    self.targets = self.targets or Focus.targets(self.nodes)
+    if #self.targets == 0 then return true end
+    self.focus = self.focus and Focus.move(self.targets, self.focus, dir) or 1
+    UIManager:setDirty(self, "fast")
+    return true
+end
+
+--- Press: what a tap on the focused target does.
+function HomeScreen:onActivate()
+    local n = self.focus and self.targets and self.targets[self.focus]
+    if not n then return self:onFocusMove("down") end
+    if not self:handle(n.action) and self.on_action then self.on_action(n.action, self) end
+    return true
+end
+
+--- Menu: what holding the focused target does (a book's pages & readability).
+function HomeScreen:onFocusHold()
+    local n = self.focus and self.targets and self.targets[self.focus]
+    if n then self:onHold(nil, { pos = { x = n.x + 1, y = n.y + 1 } }) end
+    return true
 end
 
 -- What the shell handles itself; returns true when done.

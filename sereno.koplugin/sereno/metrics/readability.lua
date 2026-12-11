@@ -6,6 +6,7 @@ aware: each language gets the formula that was designed for it.
 * Spanish: Szigriszt-Pazos Perspicuity, read on the INFLESZ scale
            (Flesch's formula over-rates Spanish, whose words are longer)
 * German:  Amstad's adaptation of Flesch (as in Count Pages)
+* French:  Kandel & Moles' adaptation of Flesch (1958)
 * other:   Flesch Reading Ease, flagged as approximate
 
 Syllables are counted with rule-based heuristics per language (no
@@ -21,6 +22,8 @@ local Readability = {}
 local LOWER = {
     ["Á"] = "á", ["É"] = "é", ["Í"] = "í", ["Ó"] = "ó", ["Ú"] = "ú", ["Ü"] = "ü", ["Ñ"] = "ñ",
     ["Ä"] = "ä", ["Ö"] = "ö",
+    ["À"] = "à", ["Â"] = "â", ["Ç"] = "ç", ["È"] = "è", ["Ê"] = "ê", ["Ë"] = "ë", ["Î"] = "î", ["Ï"] = "ï",
+    ["Ô"] = "ô", ["Ù"] = "ù", ["Û"] = "û",
 }
 
 local function lower(word)
@@ -98,6 +101,42 @@ function Readability.syllablesDe(word)
     return math.max(1, groups)
 end
 
+local FR_VOWELS = {}
+for _i, v in ipairs({ "a", "e", "i", "o", "u", "y", "à", "â", "ä", "é", "è", "ê", "ë", "î", "ï", "ô", "ö", "ù", "û", "ü",
+    "ÿ", "æ", "œ", "Œ", "Æ" }) do FR_VOWELS[v] = true end
+-- a diaeresis splits the vowel group (na-ïf, No-ël); so does é before a vowel (ré-a-li-té)
+local FR_SPLIT = { ["ï"] = true, ["ë"] = true, ["ü"] = true, ["ÿ"] = true }
+
+--[[--
+French: spoken syllables, by vowel groups (eau, ou, oi are one sound), with
+the mute final e: "parle" 1, "écoutes" 2, "réalité" 4, "naïf" 2.
+]]
+function Readability.syllablesFr(word)
+    local ls = letters(lower(word))
+    local n = #ls
+    -- the mute e at the end ("-e", "-es"), when the word has another vowel
+    local cut = n
+    if ls[n] == "s" and ls[n - 1] == "e" then cut = n - 2 elseif ls[n] == "e" then cut = n - 1 end
+    if cut < n then
+        local other = false
+        for i = 1, cut do if FR_VOWELS[ls[i]] then other = true end end
+        -- "vie", "joue": the e belongs to the vowel before it anyway
+        if other and not FR_VOWELS[ls[cut]] then n = cut end
+    end
+    local count, prev = 0, nil
+    for i = 1, n do
+        local ch = ls[i]
+        if FR_VOWELS[ch] then
+            -- "y" between vowels is a consonant (payer, moyen)
+            if not prev or FR_SPLIT[ch] or prev == "é" then count = count + 1 end
+            prev = ch
+        else
+            prev = nil
+        end
+    end
+    return math.max(1, count)
+end
+
 --- Generic fallback for other Latin-script languages.
 function Readability.syllablesGeneric(word)
     local w = lower(word):gsub("\195[\160-\191]", "a"):gsub("[^a-z]", "")
@@ -109,6 +148,7 @@ local SYLLABLES = {
     en = Readability.syllablesEn,
     es = Readability.syllablesEs,
     de = Readability.syllablesDe,
+    fr = Readability.syllablesFr,
 }
 
 --- Normalises "en-US", "spa", "es_MX" to a two-letter code.
@@ -187,6 +227,10 @@ function Readability.scores(stats, lang)
         if lang == "de" then
             out.ease = 180 - asl - 58.5 * asw
             out.ease_formula = "amstad"
+        elseif lang == "fr" then
+            -- Kandel & Moles (1958), Flesch's scale for French
+            out.ease = 207 - 1.015 * asl - 73.6 * asw
+            out.ease_formula = "kandel_moles"
         else
             out.ease = 206.835 - 1.015 * asl - 84.6 * asw
             out.ease_formula = "flesch"

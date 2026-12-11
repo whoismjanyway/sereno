@@ -482,6 +482,33 @@ function Sereno:getSettingsTab()
                             self.settings:flush()
                         end,
                     },
+                    {
+                        text = _("Home key opens the home screen"),
+                        help_text = _("On readers with a Home key: show Sereno's home screen instead of KOReader's home folder."),
+                        checked_func = function() return self.settings:nilOrTrue("home_key") end,
+                        callback = function()
+                            self.settings:saveSetting("home_key", not self.settings:nilOrTrue("home_key"))
+                            self.settings:flush()
+                        end,
+                        separator = true,
+                    },
+                    {
+                        text_func = function()
+                            return T(_("Daily reading goal: %1 min"), self.settings:readSetting("daily_goal") or 30)
+                        end,
+                        keep_menu_open = true,
+                        callback = function(tm)
+                            self:goalDialog(session.home, function() if tm then tm:updateItems() end end)
+                        end,
+                    },
+                    {
+                        text_func = function()
+                            local name = self.settings:readSetting("shelf_collection")
+                            return name and T(_("Shelf: %1 first"), name) or _("Shelf: new books")
+                        end,
+                        help_text = _("Pick a collection (\"To read\", say) whose books fill the home shelf before new ones."),
+                        sub_item_table_func = function() return self:shelfMenu() end,
+                    },
                 }
             end,
         },
@@ -582,11 +609,42 @@ end
 
 --- Home screen
 
+--[[--
+Your own reading speed, learned from KOReader's statistics (#6): the book
+you read last adds its words read and time to the samples kept here.
+Nil until there's half an hour of reading with a known word count.
+]]
+function Sereno:personalWpm()
+    local Stats = require("sereno/stats/stats")
+    local samples = self.settings:readSetting("speed_samples") or {}
+    local ok, stats = pcall(self.readingStats, self)
+    local last = G_reader_settings:readSetting("lastfile")
+    if ok and stats and stats.book and last then
+        local info = Library.bookInfo(last)
+        local m = MetricsService.peek(last)
+        if info and m and m.words and info.title == stats.book.title then
+            local smp = Stats.sample(stats.book, m.words)
+            if smp then
+                samples[stats.book.title] = smp
+                self.settings:saveSetting("speed_samples", samples)
+            end
+        end
+    end
+    return Stats.personalWpm(samples)
+end
+
+--- The speed for "time left": the one you chose, or your own pace, or 230 words a minute.
+function Sereno:readingSpeed()
+    local chosen = self.settings:readSetting("wpm")
+    if type(chosen) == "number" then return chosen end
+    return self:personalWpm() or 230
+end
+
 function Sereno:homeOptions()
     return {
         page_method = self.settings:readSetting("position") == "locations" and "locations"
             or self.settings:readSetting("page_method", "print"),
-        wpm = self.settings:readSetting("wpm", 230),
+        wpm = self:readingSpeed(),
         translate = _,
         thousands = _.catalogue.thousands_separator,
     }
@@ -611,37 +669,54 @@ function Sereno:homeSources()
         collection = Library.collection,
         search = function(query) return Library.search(query, Browse.matches) end,
         reading_stats = function() return self:readingStats() end,
-        import_items = function() return self:importItems() end,
-        dashboard = function() return self:dashboardData() end,
-        tasks = function() return self.settings:readSetting("tasks") or {} end,
+        goal = function() return self:goalData() end,
+        -- a collection you picked (e.g. "To read") feeds the shelf before new books
+        to_read = function()
+            local name = self.settings:readSetting("shelf_collection")
+            if not name then return {} end
+            local ok, files = pcall(Library.collection, name)
+            return ok and files or {}
+        end,
     }
 end
 
---[[--
-What the home tiles show besides books: your tasks, today's reading
-against your daily goal, and this week's reading time.
-]]
-function Sereno:dashboardData()
-    local data = { tasks = self.settings:readSetting("tasks") or {} }
-    data.goal = { goal_mins = self.settings:readSetting("daily_goal") or 30, today_secs = 0, streak = 0 }
+--- Today's reading against the daily goal, and the streak, from KOReader's statistics.
+function Sereno:goalData()
+    local goal = { goal_mins = self.settings:readSetting("daily_goal") or 30, today_secs = 0, streak = 0 }
     local ok, stats = pcall(self.readingStats, self)
-    if ok and stats and stats.week then
-        data.week, data.week_secs = {}, 0
-        for i, d in ipairs(stats.week) do
-            data.week[i] = { secs = d.secs, today = i == #stats.week }
-            data.week_secs = data.week_secs + (d.secs or 0)
-        end
-        data.goal.today_secs, data.goal.streak = stats.today_secs or 0, stats.streak or 0
-    end
-    if Device:hasWifiToggle() then
-        local NetworkMgr = require("ui/network/manager")
-        data.wifi = NetworkMgr:isWifiOn() and true or false
-    end
-    return data
+    if ok and stats then goal.today_secs, goal.streak = stats.today_secs or 0, stats.streak or 0 end
+    return goal
 end
 
---- The Today tile: choose how many minutes a day to aim for.
-function Sereno:goalDialog(home)
+--- Which collection feeds the home shelf (#8).
+function Sereno:shelfMenu()
+    local current = self.settings:readSetting("shelf_collection")
+    local function pick(name)
+        if name then self.settings:saveSetting("shelf_collection", name) else self.settings:delSetting("shelf_collection") end
+        self.settings:flush()
+        if session.home then session.home:update() end
+    end
+    local items = { {
+        text = _("New books (no collection)"),
+        radio = true,
+        checked_func = function() return self.settings:readSetting("shelf_collection") == nil end,
+        callback = function() pick(nil) end,
+        separator = true,
+    } }
+    for _i, c in ipairs(Library.collections()) do
+        items[#items + 1] = {
+            text = T(_("%1 (%2)"), c.name, c.count),
+            radio = true,
+            checked_func = function() return self.settings:readSetting("shelf_collection") == c.name end,
+            callback = function() pick(c.name) end,
+        }
+    end
+    if current and #items == 1 then pick(nil) end
+    return items
+end
+
+--- "Today" on the home screen: choose how many minutes a day to aim for.
+function Sereno:goalDialog(home, after)
     local ButtonDialog = require("ui/widget/buttondialog")
     local now = self.settings:readSetting("daily_goal") or 30
     local dialog
@@ -652,6 +727,7 @@ function Sereno:goalDialog(home)
             UIManager:close(dialog)
             self.settings:saveSetting("daily_goal", m)
             if home then home:update() end
+            if after then after() end
         end }
         if #row == 4 then buttons[#buttons + 1] = row row = {} end
     end
@@ -659,45 +735,6 @@ function Sereno:goalDialog(home)
     UIManager:show(dialog)
 end
 
---- Tasks: tick, add, delete, clear the ticked ones.
-function Sereno:taskAction(action, home)
-    local tasks = self.settings:readSetting("tasks") or {}
-    if action.type == "task_add" then
-        local InputDialog = require("ui/widget/inputdialog")
-        local dialog
-        dialog = InputDialog:new{
-            title = _("Add a task"),
-            buttons = { {
-                { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
-                { text = _("Add"), is_enter_default = true, callback = function()
-                    local text = (dialog:getInputText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
-                    UIManager:close(dialog)
-                    if text == "" then return end
-                    table.insert(tasks, 1, { text = text })
-                    self.settings:saveSetting("tasks", tasks)
-                    if home then home:update() end
-                end },
-            } },
-        }
-        UIManager:show(dialog)
-        dialog:onShowKeyboard()
-        return
-    elseif action.type == "task_toggle" and tasks[action.index] then
-        tasks[action.index].done = not tasks[action.index].done or nil
-    elseif action.type == "task_delete" and tasks[action.index] then
-        table.remove(tasks, action.index)
-    elseif action.type == "task_clear" then
-        local keep = {}
-        for _i, task in ipairs(tasks) do if not task.done then keep[#keep + 1] = task end end
-        tasks = keep
-    else
-        return
-    end
-    self.settings:saveSetting("tasks", tasks)
-    if home then home:update() end
-end
-
---- Reading statistics, from KOReader's own statistics database.
 function Sereno:readingStats()
     local Stats = require("sereno/stats/stats")
     local Source = require("sereno/stats/source")
@@ -711,185 +748,6 @@ function Sereno:readingStats()
     })
     if not raw then return { empty = true, week = {} } end
     return Stats.summarize(raw)
-end
-
---- Ways to bring books in, through KOReader's own plugins.
-function Sereno:importItems()
-    local FileManager = package.loaded["apps/filemanager/filemanager"]
-    local fm = FileManager and FileManager.instance
-    local host = fm or self.ui
-    local has_calibre = host and host.calibre ~= nil
-    local has_opds = host and host.opds ~= nil
-    return {
-        { id = "wifi_send", icon = "wifi", title = _("From a browser, over Wi-Fi"), available = self:canTransfer(),
-          subtitle = self:canTransfer() and _("Drag books from your computer or phone into a page on the same Wi-Fi. KOReader stays open.")
-              or _("This KOReader has no network module, so this isn't available here.") },
-        { id = "calibre_connect", icon = "book.opened", title = _("Calibre, wirelessly"), available = has_calibre,
-          subtitle = has_calibre and _("Send books from calibre on your computer: in calibre, Connect/share → Start wireless device connection, then tap here.")
-              or _("Turn on KOReader's calibre plugin (Tools → Plugin management) to use this.") },
-        { id = "opds", glyph = "download", title = _("Online catalogs (OPDS)"), available = has_opds,
-          subtitle = has_opds and _("Free libraries such as Project Gutenberg and Standard Ebooks, your calibre content server, or any catalog you add.")
-              or _("Turn on KOReader's OPDS catalog plugin (Tools → Plugin management) to use this.") },
-    }
-end
-
---- An Import row: KOReader's calibre and OPDS plugins do the work.
-function Sereno:runImport(id, home)
-    local FileManager = package.loaded["apps/filemanager/filemanager"]
-    local fm = FileManager and FileManager.instance
-    local host = fm or self.ui
-    local function missing()
-        UIManager:show(InfoMessage:new{ text = _("This needs a KOReader plugin that is turned off. Turn it on in Tools → Plugin management."), timeout = 4 })
-    end
-    if id == "wifi_send" then
-        return self:showTransfer()
-    elseif id == "calibre_connect" then
-        if not (host and host.calibre) then return missing() end
-        UIManager:broadcastEvent(Event:new("StartWirelessConnection"))
-    elseif id == "opds" then
-        if not (host and host.opds) then return missing() end
-        if host.opds.onShowOPDSCatalog then host.opds:onShowOPDSCatalog() end
-    end
-end
-
---- 'Send over Wi-Fi' needs LuaSocket, which KOReader ships on every device.
-function Sereno:canTransfer()
-    if self.can_transfer == nil then self.can_transfer = pcall(require, "socket") and true or false end
-    return self.can_transfer
-end
-
-local function firewall(open, port)
-    if not Device:isKindle() then return end
-    -- the Kindle's firewall drops incoming connections; open the port while the screen is up (as KOReader's SSH plugin does)
-    local flag = open and "-A" or "-D"
-    os.execute(string.format("iptables %s INPUT -p tcp --dport %d -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT", flag, port))
-    os.execute(string.format("iptables %s OUTPUT -p tcp --sport %d -m conntrack --ctstate ESTABLISHED -j ACCEPT", flag, port))
-end
-
-function Sereno:transferCopy()
-    return {
-        title = _("Send books over Wi-Fi"),
-        connecting = _("Connecting to Wi-Fi…"),
-        open = _("On a computer or phone on the same Wi-Fi, open this address in a browser:"),
-        code = _("Then type this code:"),
-        keep = _("Keep this screen open while books are sending. The reader stays awake until you tap Stop."),
-        received = _("Received"),
-        nothing_yet = _("Nothing yet. Books you send appear here and in the Library."),
-        receiving = _("receiving…"),
-        stop = _("Stop"),
-    }
-end
-
---[[--
-The transfer screen: starts the upload server once Wi-Fi is up, keeps the
-reader awake, and stops everything when it closes.
-]]
-function Sereno:showTransfer()
-    if session.transfer then return session.transfer end
-    local Server = require("sereno/transfer/server")
-    local TransferLayout = require("sereno/transfer/layout")
-    local Http = require("sereno/transfer/http")
-    local state = { phase = "connecting", received = {} }
-    local server, overlay, timer
-    local copy = self:transferCopy()
-
-    local function redraw()
-        if overlay and session.transfer == overlay then
-            overlay:rebuild()
-            UIManager:setDirty(overlay, "ui")
-        end
-    end
-    local function stop()
-        if timer then UIManager:unschedule(timer) timer = nil end
-        if server then
-            server:stop()
-            firewall(false, server.port)
-            server = nil
-        end
-    end
-    local function fail(message)
-        stop()
-        state.phase, state.message = "error", message
-        redraw()
-    end
-    local function start()
-        if session.transfer ~= overlay then return end
-        local socket = require("socket")
-        local dir = Library.homeDir()
-        local ip = Server.localAddress(socket)
-        if not ip then return fail(_("Couldn't find this reader's address on the network. Check that Wi-Fi is connected, then try again.")) end
-        state.code = Server.newCode()
-        local words = {
-            title = copy.title, to = _("Books go to"), keep = _("Keep the Sereno screen open on the e-reader while sending."),
-            code = _("Code shown on the e-reader"), drop = _("Drop books here, or click to choose"),
-            formats = _("EPUB, PDF, MOBI, AZW3, FB2, CBZ, DjVu, TXT…"), done = _("Sent ✓"), lost = _("Connection lost"),
-            wrong_code = _("Wrong code. Check the code on the e-reader."), bad_type = _("Not a book KOReader can open."),
-            bad_name = _("This file name can't be used."), too_big = _("This file is too big."),
-            failed = _("The upload failed. Is the e-reader full?"), not_found = _("Not found."),
-        }
-        server = Server.new{
-            socket = socket, dir = dir, code = state.code, words = words,
-            page = Http.page(Device.model or "e-reader", words),
-            on_file = function(name, _path, bytes)
-                state.received[#state.received + 1] = { name = name, bytes = bytes }
-                Library.invalidate()
-                logger.info("Sereno: received", name, bytes)
-            end,
-        }
-        local ok, err
-        for _i, port in ipairs({ Server.PORT, Server.PORT + 1, Server.PORT + 2 }) do
-            ok, err = server:start(port)
-            if ok then break end
-        end
-        if not ok then
-            server = nil
-            return fail(T(_("Couldn't start the upload page (%1)."), tostring(err)))
-        end
-        firewall(true, server.port)
-        state.phase = "running"
-        state.url = string.format("http://%s:%d", ip, server.port)
-        redraw()
-        local count = 0
-        timer = function()
-            if not server then return end
-            server:step()
-            local busy = server:busy()
-            -- redraw only when something visible changed: a book started or arrived
-            if busy ~= (state.receiving or false) or #state.received ~= count then
-                state.receiving, count = busy, #state.received
-                redraw()
-            end
-            UIManager:scheduleIn(busy and 0.02 or 0.25, timer)
-        end
-        UIManager:scheduleIn(0.25, timer)
-    end
-
-    overlay = Overlay:new{
-        build_nodes = function(theme)
-            return TransferLayout.layout(theme, state, copy), { { x = 0, y = 0, w = theme.width, h = theme.height } }
-        end,
-        on_action = function() return false end,
-        on_close = function()
-            stop()
-            UIManager:allowStandby()
-            session.transfer = nil
-            if #state.received > 0 and session.home then
-                Library.invalidate()
-                session.home:update()
-            end
-        end,
-    }
-    session.transfer = overlay
-    UIManager:preventStandby()
-    UIManager:show(overlay)
-    local NetworkMgr = require("ui/network/manager")
-    if NetworkMgr:isConnected() then
-        UIManager:nextTick(start)
-    else
-        NetworkMgr:runWhenConnected(function() UIManager:nextTick(start) end)
-        -- if Wi-Fi never comes up the screen keeps saying "Connecting…" and Stop still closes it
-    end
-    return overlay
 end
 
 --- The Sereno shell, on `tab` (home by default).
@@ -945,6 +803,18 @@ function Sereno:countMissing(home)
     UIManager:scheduleIn(0.5, step)
 end
 
+--[[--
+The Home key, and KOReader's "Home" gesture, in the file browser: Sereno's
+home screen instead of the home folder (#9). KOReader hands events to its
+plugins before its own handler, so nothing is patched. In a book the event
+is left alone: KOReader closes the book and Sereno's home screen follows.
+]]
+function Sereno:onHome()
+    if self.ui.document or not self.settings:nilOrTrue("home_key") then return end
+    self:showHome()
+    return true
+end
+
 function Sereno:closeHome()
     if session.home then
         UIManager:close(session.home)
@@ -965,23 +835,12 @@ function Sereno:onHomeAction(action, home)
     if not action then return end
     if action.type == "open" then
         return self:openBook(action.file)
-    elseif action.type == "import" then
-        return self:runImport(action.id, home)
-    elseif action.type:match("^task_") then
-        return self:taskAction(action, home)
     elseif action.type == "goal" then
         return self:goalDialog(home)
     elseif action.type == "settings" then
         return self:showSettings()
     elseif action.type == "controls" then
         return self:showControls()
-    elseif action.type == "wifi" then
-        UIManager:broadcastEvent(Event:new("ToggleWifi"))
-        UIManager:scheduleIn(2, function() if session.home then session.home:update() end end)
-        return
-    elseif action.type == "refresh" then
-        if home then home:update() end
-        return
     elseif action.type == "search_input" then
         local InputDialog = require("ui/widget/inputdialog")
         local dialog
@@ -1283,9 +1142,9 @@ function Sereno:onChromeAction(action, ges, overlay)
     if t == "home" then
         later(function() self:leaveBook() end)
     elseif t == "panel" then
-        -- the Aa panel drops down under the top bar; the bars stay
+        -- the Aa panel opens at the bottom, like the Kindle's; the top bar stays
         if session.panel then session.panel:onClose() return true end
-        self:showPagePanel("quick", session.chrome_geo and session.chrome_geo.top_h)
+        self:showPagePanel()
         return true
     elseif t == "rotate" then
         later(function() UIManager:broadcastEvent(Event:new("IterateRotation")) end)
@@ -1803,11 +1662,11 @@ function Sereno:applyReadingLayout(values, changed)
         cfg.font_base_weight = values.weight or 0
         self.ui:handleEvent(Event:new("SetFontBaseWeight", values.weight or 0))
     end
-    if all or changed == "page" or changed == "spacing" then
+    if all or changed == "page" then
         self.ui:handleEvent(Event:new("SetLineSpace", values.line_spacing))
     end
     -- the margins follow the text size too, through the line-length cap
-    if all or changed == "pt" or changed == "page" or changed == "margin" or changed == "folio" then
+    if all or changed == "pt" or changed == "page" or changed == "folio" then
         -- all four margins in one re-layout; ReaderTypeset keeps the unscaled
         -- values it later edits one side at a time from
         local margins = { values.h_margins[1], values.t_margin, values.h_margins[2], values.b_margin }
@@ -1936,26 +1795,9 @@ function Sereno:onPanelAction(action, panel)
     elseif action.type == "set" then
         spec = ReaderLayout.with(spec, action.key, action.value)
         changed = action.key
-    elseif action.type == "step" then
-        -- the − and + beside the Aa panel's sliders
-        local now = ReaderLayout.compute(self:readerScreen(), spec)
-        local value
-        if action.key == "pt" then value = spec.pt + action.delta * ReaderLayout.STEP
-        elseif action.key == "spacing" then value = now.line_spacing + action.delta * ReaderLayout.LINE_SPACING_STEP
-        elseif action.key == "margin" then value = now.margin_level + action.delta
-        else return nil end
-        local before = ReaderLayout.spec(spec)
-        spec = ReaderLayout.with(spec, action.key, value)
-        local after = ReaderLayout.compute(self:readerScreen(), spec)
-        if after.font_size == now.font_size and after.line_spacing == now.line_spacing
-            and after.margin_level == now.margin_level and before.pt == spec.pt then
-            return nil
-        end
-        changed = action.key
     elseif action.type == "theme" then
         local theme = self:findTheme(action.id)
         if not theme then return nil end
-        spec.spacing, spec.margin = nil, nil
         for k, v in pairs(theme.spec) do spec[k] = v end
         spec = ReaderLayout.spec(spec)
         changed = nil
@@ -1964,6 +1806,25 @@ function Sereno:onPanelAction(action, panel)
         return nil
     elseif action.type == "theme_delete" then
         self:deleteThemeDialog(action.id, panel)
+        return nil
+    elseif action.type == "themes_manage" then
+        self:manageThemesDialog(panel)
+        return nil
+    elseif action.type == "position" then
+        -- pages like the printed book, or Kindle-style locations
+        self.settings:saveSetting("position", action.value ~= "pages" and action.value or nil)
+        self.settings:flush()
+        if self.ui.document then self:applyPageNumbers(true) end
+        if session.chrome then session.chrome:rebuild() end
+        if panel then panel:redraw() end
+        return nil
+    elseif action.type == "koreader_config" then
+        -- KOReader's own bottom menu, with every setting it has
+        if panel then panel:onClose() end
+        if session.chrome then session.chrome:onClose() end
+        UIManager:nextTick(function()
+            if self.ui.config and self.ui.config.onShowConfigMenu then self.ui.config:onShowConfigMenu() end
+        end)
         return nil
     else
         return nil
@@ -2044,6 +1905,60 @@ function Sereno:deleteThemeDialog(id, panel)
     })
 end
 
+--- "Manage Themes": your own themes, to rename or delete.
+function Sereno:manageThemesDialog(panel)
+    local own = {}
+    for _i, th in ipairs(self:themes()) do if not th.builtin then own[#own + 1] = th end end
+    if #own == 0 then
+        UIManager:show(InfoMessage:new{ text = _("Themes you save appear here, to rename or delete."), timeout = 3 })
+        return
+    end
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local buttons = {}
+    for _i, th in ipairs(own) do
+        buttons[#buttons + 1] = {
+            { text = th.name, enabled = false },
+            { text = _("Rename"), callback = function()
+                UIManager:close(dialog)
+                self:renameThemeDialog(th.id, panel)
+            end },
+            { text = _("Delete"), callback = function()
+                UIManager:close(dialog)
+                self:deleteThemeDialog(th.id, panel)
+            end },
+        }
+    end
+    dialog = ButtonDialog:new{ title = _("Manage Themes"), buttons = buttons }
+    UIManager:show(dialog)
+end
+
+function Sereno:renameThemeDialog(id, panel)
+    local InputDialog = require("ui/widget/inputdialog")
+    local theme = self:findTheme(id)
+    if not theme then return end
+    local dialog
+    dialog = InputDialog:new{
+        title = _("Rename theme"),
+        input = theme.name,
+        buttons = { {
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+            { text = _("Rename"), is_enter_default = true, callback = function()
+                local name = (dialog:getInputText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+                UIManager:close(dialog)
+                if name == "" then return end
+                local list = self.settings:readSetting("themes") or {}
+                for _i, th in ipairs(list) do if th.id == id then th.name = name end end
+                self.settings:saveSetting("themes", list)
+                self.settings:flush()
+                if panel then panel:redraw() end
+            end },
+        } },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
 function Sereno:deleteTheme(id)
     local themes = {}
     for _i, th in ipairs(self.settings:readSetting("themes") or {}) do
@@ -2084,7 +1999,7 @@ function Sereno:fontChoices()
 end
 
 --- The "Text" panel, like the Kindle's "Aa" panel: Themes, Font, Layout.
-function Sereno:showPagePanel(tab, top)
+function Sereno:showPagePanel(tab)
     if not (self.ui.document and self.ui.rolling) then
         UIManager:show(InfoMessage:new{ text = _("Reading layouts apply to reflowable books (EPUB, FB2, MOBI…), not to PDF or comics.") })
         return
@@ -2092,17 +2007,11 @@ function Sereno:showPagePanel(tab, top)
     local fonts, current = self:fontChoices()
     local values = ReaderLayout.compute(self:readerScreen(), self:currentSpec())
     values.font = values.font or current
-    local advanced = self.settings:readSetting("panel_tab", "font")
-    if advanced == "quick" then advanced = "font" end
-    -- from the bars, the Aa drop-down; elsewhere (gesture, menu), the full panel
-    if tab == "quick" and not top then tab = advanced end
     local panel
     panel = PanelWidget:new{
         values = values,
-        tab = tab or advanced,
-        advanced_tab = advanced,
-        top = top,
-        bottom_limit = top and session.chrome_geo and session.chrome_geo.bottom_y,
+        -- the tab you used last, like the Kindle
+        tab = tab or self.settings:readSetting("panel_tab", "font"),
         on_close = function()
             if session.panel == panel then session.panel = nil end
             if session.chrome then session.chrome:rebuild() end
@@ -2114,9 +2023,9 @@ function Sereno:showPagePanel(tab, top)
             local file
             local now = self.ui.font and self.ui.font.font_face or current
             for _i, f in ipairs(fonts) do if f.name == now then file = f.file end end
-            return { fonts = fonts, font_file = file, themes = self:themes() }
+            return { fonts = fonts, font_file = file, themes = self:themes(), position = self.settings:readSetting("position") }
         end,
-        on_tab = function(tab) self.settings:saveSetting("panel_tab", tab) end,
+        on_tab = function(t) self.settings:saveSetting("panel_tab", t) end,
         on_action = function(action, p) return self:onPanelAction(action, p) end,
     }
     session.panel = panel
@@ -2232,14 +2141,26 @@ function Sereno:getPagesMenu()
     }
     local speeds = { 180, 230, 280, 330 }
     menu[#menu + 1] = {
-        text_func = function() return T(_("Reading speed: %1 words per minute"), self.settings:readSetting("wpm", 230)) end,
+        text_func = function() return T(_("Reading speed: %1 words per minute"), self:readingSpeed()) end,
         sub_item_table_func = function()
-            local items = {}
+            local own = self:personalWpm()
+            local items = { {
+                text = own and T(_("Your own pace (%1 words per minute)"), own)
+                    or _("Your own pace (after half an hour of reading)"),
+                help_text = _("Learned from KOReader's reading statistics: the words you read and the time you spent."),
+                radio = true,
+                checked_func = function() return type(self.settings:readSetting("wpm")) ~= "number" end,
+                callback = function()
+                    self.settings:delSetting("wpm")
+                    self.settings:flush()
+                end,
+                separator = true,
+            } }
             for _j, wpm in ipairs(speeds) do
                 items[#items + 1] = {
                     text = T(_("%1 words per minute"), wpm),
                     radio = true,
-                    checked_func = function() return self.settings:readSetting("wpm", 230) == wpm end,
+                    checked_func = function() return self.settings:readSetting("wpm") == wpm end,
                     callback = function()
                         self.settings:saveSetting("wpm", wpm)
                         self.settings:flush()

@@ -131,9 +131,9 @@ for dev, name, _dpi in DEVICES:
         out.paste(r, (50, 50))
         out.save(os.path.join(dst, f"shell-{dev}.png"), optimize=True)
 
-# reading statistics and import
+# reading statistics and search
 for dev, name, _dpi in DEVICES:
-    shots = [(f"{dev}-stats.png", "Stats"), (f"{dev}-import.png", "Import"), (f"{dev}-transfer.png", "Send over Wi-Fi")]
+    shots = [(f"{dev}-stats.png", "Stats"), (f"{dev}-search.png", "Search")]
     tiles = [framed(os.path.join(src, f), label, name) for f, label in shots if os.path.exists(os.path.join(src, f))]
     if len(tiles) == len(shots):
         r = row(tiles)
@@ -153,7 +153,7 @@ for dev, name, _dpi in DEVICES:
 
 # the Text panel's tabs on the Paperwhite: Themes, Font, the font list, Layout
 shots = [("reader-paperwhite-panel-themes.png", "Themes"), ("reader-paperwhite-panel.png", "Font"),
-         ("reader-paperwhite-panel-font-list.png", "Font family"), ("reader-paperwhite-panel-layout.png", "Layout")]
+         ("reader-paperwhite-panel-layout.png", "Layout"), ("reader-paperwhite-panel-more.png", "More")]
 tiles = [framed(os.path.join(src, f), label, "Kindle Paperwhite") for f, label in shots if os.path.exists(os.path.join(src, f))]
 if len(tiles) == len(shots):
     r = row(tiles)

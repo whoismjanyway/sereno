@@ -21,15 +21,13 @@ local PanelWidget = InputContainer:extend{
     name = "sereno_page_panel",
     values = nil,     -- sereno/reader/layout.compute() for the current spec
     opts = nil,       -- function() -> { fonts, font_file, themes } (Panel.layout's opts)
-    tab = nil,        -- "quick" (the Aa drop-down) | "themes" | "font" | "layout"
-    top = nil,        -- for "quick": where the reader's top bar ends
+    tab = nil,        -- "themes" | "font" | "layout" | "more"
     translate = nil,
     on_action = nil,  -- function(action) -> new values (or nil to keep them)
     on_tab = nil,     -- function(tab) remembers the last tab
 }
 
 function PanelWidget:init()
-    self.anchor_top = self.top
     self.theme = Theme.new{
         width = Screen:getWidth(), height = Screen:getHeight(), dpi = Screen:getDPI(),
         scale_by_size = function(n) return Screen:scaleBySize(n) end,
@@ -52,7 +50,6 @@ function PanelWidget:build()
     self.painter:reset()
     local opts = self.opts and self.opts() or {}
     opts.tab, opts.font_list, opts.font_page = self.tab or "font", self.font_list, self.font_page
-    opts.top, opts.bottom_limit = self.anchor_top, self.bottom_limit
     self.nodes, self.top, self.bottom = Panel.layout(self.theme, self.values, self.translate, opts)
     self.bottom = self.bottom or self.theme.height
     -- only the sheet is ours: the book around it stays visible and is not repainted
@@ -75,12 +72,7 @@ end
 function PanelWidget:handle(action)
     if action.type == "tab" then
         self.tab, self.font_list = action.tab, nil
-        if self.on_tab and action.tab ~= "quick" then self.on_tab(action.tab) end
-        return true
-    elseif action.type == "advanced" then
-        -- the full panel, at the bottom, on the tab used last
-        self.tab, self.font_list, self.anchor_top = self.advanced_tab or "font", nil, nil
-        UIManager:setDirty("all", "ui")
+        if self.on_tab then self.on_tab(action.tab) end
         return true
     elseif action.type == "font_list" then
         self.font_list, self.font_page = true, 1
@@ -100,23 +92,12 @@ function PanelWidget:run(action)
     self:redraw(old_top, old_bottom)
 end
 
---- The value a tap at `px` on a slider stands for, on the slider's steps.
-function PanelWidget.seekValue(action, px)
-    local f = (px - action.x0) / math.max(1, action.x1 - action.x0)
-    f = math.max(0, math.min(1, f))
-    local v = action.min + f * (action.max - action.min)
-    return action.min + math.floor((v - action.min) / action.step + 0.5) * action.step
-end
-
 function PanelWidget:onTap(_arg, ges)
     local pos = ges.pos
     if pos.y < self.top or pos.y >= self.bottom then return self:onClose() end
     local n = Painter.hit(self.nodes, pos)
     if n then
         if n.action.type == "close" then return self:onClose() end
-        if n.action.type == "seek" then
-            return self:run({ type = "set", key = n.action.key, value = PanelWidget.seekValue(n.action, pos.x) }) or true
-        end
         self:run(n.action)
     end
     return true

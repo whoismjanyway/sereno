@@ -74,7 +74,7 @@ function Stats.summarize(raw)
     local b = raw.book
     if b then
         s.book = { title = b.title, authors = b.authors, days = b.days or 0, read_secs = b.read_secs or 0,
-            percent = b.percent or 0 }
+            percent = b.percent or 0, pages = b.pages, read_pages = b.read_pages }
         -- time left: this book's own pace, over the pages still to read
         local per_page = (b.read_pages or 0) > 0 and b.read_secs / b.read_pages or nil
         if per_page and b.pages and b.pages > 0 then
@@ -104,6 +104,34 @@ function Stats.short(secs, words)
     if h == 0 then return string.format("%d%s", m, words.m) end
     if m == 0 then return string.format("%d%s", h, words.h) end
     return string.format("%d%s %d%s", h, words.h, m, words.m)
+end
+
+--[[--
+Your own reading speed (#6). Each book you read adds a sample: the words
+you have read in it (its word count times the share of its pages read)
+and the time KOReader's statistics recorded. The speed is the sum of words
+over the sum of minutes, once there is at least half an hour of reading.
+]]
+Stats.MIN_SECS = 30 * 60
+
+--- The sample for one book, from its statistics and its word count.
+function Stats.sample(book, words)
+    if not (book and words and words > 0 and (book.read_secs or 0) > 0) then return nil end
+    local share = book.percent
+    if (not share or share <= 0) and book.pages and book.pages > 0 then share = (book.read_pages or 0) / book.pages end
+    if not share or share <= 0 then return nil end
+    return { words = math.floor(words * math.min(1, share) + 0.5), secs = book.read_secs }
+end
+
+--- Words per minute from the samples ({ [title] = { words, secs } }), or nil while there's too little.
+function Stats.personalWpm(samples)
+    local words, secs = 0, 0
+    for _k, smp in pairs(samples or {}) do
+        words, secs = words + (smp.words or 0), secs + (smp.secs or 0)
+    end
+    if secs < Stats.MIN_SECS or words <= 0 then return nil end
+    -- outside 80..800 something is off (a book left open, a skim): keep it plausible
+    return math.max(80, math.min(800, math.floor(words / (secs / 60) + 0.5)))
 end
 
 return Stats

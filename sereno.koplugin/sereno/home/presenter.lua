@@ -54,9 +54,7 @@ function Presenter.frame(_, status, active, d)
         nav = {
             { id = "home", label = _("Home"), icon = "home" },
             { id = "library", label = _("Library"), icon = "appbar.filebrowser" },
-            { id = "history", label = _("Reading"), icon = "book.opened" },
             { id = "stats", label = _("Stats"), glyph = "chart" },
-            { id = "import", label = _("Import"), glyph = "download" },
             { id = "search", label = _("Search"), icon = "appbar.search" },
         },
     }
@@ -142,76 +140,6 @@ function Presenter.stats(model, _, status, sep, duration)
     return copy
 end
 
---[[--
-Words for the home tiles (sereno/home/dashboard).
-@tparam table d os.date("*t")
-@tparam table dash { week_secs } from the dashboard source
-@tparam function duration Stats.duration
-]]
-function Presenter.dashboard(_, status, d, dash, duration)
-    d = d or os.date("*t")
-    dash = dash or {}
-    local copy = {
-        date = fill(_("%1 %2 %3 %4"), _(DAYS[d.wday]), d.day, _(MONTHS[d.month]), d.year),
-        continue_reading = _("Continue reading"),
-        no_book = _("No books yet"),
-        no_book_body = _("Tap here to send books from your computer or phone."),
-        library = _("Library"),
-        apps = _("Apps"),
-        up_next = _("Up next"),
-        nothing_next = _("Nothing new"),
-        tasks = _("Tasks"),
-        no_tasks = _("No tasks"),
-        more_tasks = _("+%d more"),
-        today = _("Today"),
-        goal_of = _("of %d min"),
-        goal_met = _("Goal reached ✓"),
-        streak = _("%d days in a row"),
-        streak_one = _("1 day in a row"),
-        no_streak = _("Read a little to start a streak"),
-        this_week = _("This week"),
-    }
-    local words = { h = _("h"), min = _("min"), less = _("0 min") }
-    copy.week_total = fill(_("%1 reading"), duration and duration(dash.week_secs or 0, words)
-        or (math.floor((dash.week_secs or 0) / 60) .. " min"))
-    return copy
-end
-
---- Words for the Apps tab: every place in Sereno, as tiles.
-function Presenter.apps(_, status)
-    local copy = Presenter.frame(_, status, "apps")
-    copy.title = _("Apps")
-    copy.items = {
-        { id = "library", label = _("Library"), icon = "appbar.filebrowser", action = { type = "nav", target = "library" } },
-        { id = "history", label = _("Reading"), icon = "book.opened", action = { type = "nav", target = "history" } },
-        { id = "collections", label = _("Collections"), icon = "star.empty", action = { type = "nav", target = "collections" } },
-        { id = "stats", label = _("Stats"), glyph = "chart", action = { type = "nav", target = "stats" } },
-        { id = "import", label = _("Import"), glyph = "download", action = { type = "nav", target = "import" } },
-        { id = "search", label = _("Search"), icon = "appbar.search", action = { type = "nav", target = "search" } },
-        { id = "tasks", label = _("Tasks"), icon = "check", action = { type = "nav", target = "tasks" } },
-        { id = "controls", label = _("Controls"), glyph = "sun", action = { type = "controls" } },
-        { id = "settings", label = _("Settings"), icon = "appbar.settings", action = { type = "settings" } },
-    }
-    return copy
-end
-
---- Words for the Tasks tab.
-function Presenter.tasks(_, status)
-    local copy = Presenter.frame(_, status, "tasks")
-    copy.title = _("Tasks")
-    copy.add = _("Add a task")
-    copy.empty = _("No tasks. Tap \"Add a task\" to write one down.")
-    copy.clear = _("Clear done")
-    copy.hint = _("Tap a task to tick it off. Hold it to delete it.")
-    return copy
-end
-
---- Words for the Import tab.
-function Presenter.import(_, status)
-    local copy = Presenter.frame(_, status, "import")
-    copy.title = _("Import books")
-    return copy
-end
 
 --[[--
 @tparam table model  Context.build() result (modified in place)
@@ -243,6 +171,17 @@ function Presenter.present(model, _, status, sep)
         copy.hero_label = _("Start here")
     end
     copy.shelf_label = (model.state == "reading") and _("On your shelf") or _("Up next")
+
+    -- today's reading against the daily goal, in one line
+    if model.goal then
+        local g = model.goal
+        local mins = math.floor((g.today_secs or 0) / 60)
+        local parts = { mins >= (g.goal_mins or 30) and _("Goal reached")
+            or fill(_("%1 of %2 min"), mins, g.goal_mins or 30) }
+        if (g.streak or 0) > 1 then parts[#parts + 1] = fill(_("%1 days in a row"), g.streak) end
+        copy.today = _("Today")
+        copy.today_line = table.concat(parts, " · ")
+    end
 
     if model.stats then
         copy.stats = {
