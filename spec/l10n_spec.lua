@@ -5,7 +5,7 @@ package.path = "tools/?.lua;" .. package.path
 local Msgids = require("msgids")
 local L10n = require("sereno/l10n")
 
-local LANGS = { "es", "pt" }
+local LANGS = { "es", "pt", "fr", "de", "it" }
 
 H.describe("translations")
 
@@ -36,7 +36,13 @@ test("language selection", function()
     L10n.setLanguage("es_MX")
     eq(L10n.lang, "es")
     eq(L10n("Library"), "Biblioteca")
-    L10n.setLanguage("fr")
+    L10n.setLanguage("fr_FR")
+    eq(L10n("Library"), "Bibliothèque")
+    L10n.setLanguage("de")
+    eq(L10n("Library"), "Bibliothek")
+    L10n.setLanguage("it")
+    eq(L10n("Library"), "Biblioteca")
+    L10n.setLanguage("ja")
     eq(L10n.lang, nil)
     eq(L10n("Library"), "Library")
     L10n.setLanguage(nil)

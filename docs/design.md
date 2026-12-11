@@ -39,7 +39,7 @@ To get exact pixel sizes through `Font:getFace`, the theme divides by KOReader's
 
 ## One focal point
 
-The home screen answers one question first, "where was I?", and then offers a few next books. It is contextual rather than a grid of widgets:
+The home screen answers one question first, "where was I?", then "how is today going?", and then offers a few next books:
 
 | State | Hero | Shelf |
 |---|---|---|
@@ -66,9 +66,9 @@ Values are converted back to KOReader's units for the screen at hand, and applie
 
 ![KOReader's default page vs Sereno's Normal page](images/design/reader-margins.png)
 
-The *Text* panel (`sereno/reader/panel.lua`) is a bottom sheet in three tabs that leaves most of the page in view while it re-flows. *Themes* are named combinations (Compact, Standard, Large, and the reader's own). *Font* shows the family in its own typeface, Bold as five boxes and Size as fourteen numbered boxes, so a level can be seen and reached in one tap. *Layout* holds the page and the alignment. Each page choice is drawn as a miniature page with the real proportions of that option; the selected one gets a heavy border, like the Kindle's. In landscape, Size and Page share a row.
+The *Aa* panel (`sereno/reader/panel.lua`) is a bottom sheet in four tabs, like the Kindle's, that leaves most of the page in view while it re-flows. *Themes* are named combinations (Compact, Standard, Large, and the reader's own). *Font* shows the family in its own typeface, Bold as five boxes and Size as fourteen numbered boxes, so a level can be seen and reached in one tap. *Layout* holds the page, the alignment and the page style; *More* holds pages or locations, the paragraph style and a way into KOReader's own text settings. Each page choice is drawn as a miniature page with the real proportions of that option; the selected one gets a heavy border, like the Kindle's. In landscape, Size and Page share a row.
 
-![The Text panel](images/design/reader-panel.png)
+![The Aa panel: Themes, Font, Layout and More](images/design/reader-panel-tabs.png)
 
 ## Position
 
@@ -77,39 +77,22 @@ A printed page has no fixed size on a screen, so Sereno numbers your position by
 
 ## The pieces
 
-The design takes the structure that works in modern reading apps and translates it for e-ink:
+The home screen is three things under a header, divided by hairlines:
 
-| Piece | On screen | E-ink translation |
-|---|---|---|
-| **Card** | The book you're reading sits in a card with 2 mm rounded corners and a hairline border. | No shadows on the card itself. |
-| **Cover shadow** | Every cover casts a small offset shadow. | A flat grey block 0.8 mm down and right, instead of a blur, which e-ink can't render cleanly. |
-| **Chips** | Short facts in pill outlines: page, time left, readability. | Outlines only, no filled backgrounds, so text stays black on white. |
-| **Tiles** | Library counts in three equal tiles, with the number in serif and the label in small capitals. | Same outline treatment as chips. |
-| **Shelf** | Real covers on a common baseline. Books in progress get a thin progress bar laid over the bottom of the cover, white track and black fill. | The bar stays readable over dark covers. |
-| **Tab bar** | KOReader's own outline icons with a word under each. | The active tab gets bold text, full-black ink and a short rule on top; the others are dimmed. |
+| Piece | On screen |
+|---|---|
+| **The book** | A small-capitals label (*Continue reading*), the cover with a flat offset shadow, the title in serif, the author, a progress bar, the page and the time left. |
+| **Today** | One line: minutes read against the daily goal and the streak, with a short bar on the right. |
+| **Shelf** | Real covers on a common baseline with short titles under them, and *See all*. |
+| **Tab bar** | KOReader's own outline icons with a word under each: Home, Library, Stats, Search. The active tab is bold with a short rule on top. |
 
-Covers come from CoverBrowser's cache, or Sereno renders the EPUB's own cover image (EPUB 3 `cover-image`, EPUB 2 `<meta name="cover">`, or a file named "cover"). Without either, it draws a typeset cover.
+Covers come from CoverBrowser's cache, or Sereno renders the EPUB's own cover image. Without either, it draws a typeset cover. No cards, chips or tiles: on e-ink, hairlines and type do the work.
 
 ## Fit the screen, never overflow
 
-`sereno/home/layout.lua` works to a vertical budget. It tries the richest arrangement first, then gives things up in this order:
+`sereno/home/dashboard.lua` gives the book about 40 % of the space between the header and the tab bar, the *Today* line its touch height, and the shelf the rest: four covers on a phone-sized screen, five on a big one. The title takes up to three lines when there is room for everything under it, and lines that don't fit are left out from the bottom (time left first). A long title drops its subtitle ("Frankenstein; or, The Modern Prometheus" → "Frankenstein") rather than being cut mid-phrase. In landscape the book takes the left half and the shelf becomes two by two.
 
-1. **Shelf rows:** on screens taller than 18 cm, two rows of the shelf first, then one.
-2. **Library counts:** the tiles first, then the same counts on one line, then none. The shelf keeps covers at 75 % or more while counts are shown.
-3. **Gaps:** they tighten from 5 to 4 to 3 units.
-4. **Header:** screens shorter than 13.5 cm always use the one-line header instead of the greeting.
-
-Within the space left, the book card tries variants from generous to compact until one fits:
-
-1. 3-line title, full cover, two rows of chips
-2. 2-line title
-3. smaller cover, one row of chips
-4. smaller title style
-5. smallest cover
-
-With no counts shown, shelf covers may shrink to 60 % before the shelf disappears. A long title drops its subtitle ("Frankenstein; or, The Modern Prometheus" → "Frankenstein") rather than being cut mid-phrase.
-
-On a device the layout measures text with KOReader's own shaping (`TextBoxWidget`), so the boxes match the glyphs. In previews and tests it uses an estimate. `spec/home_spec.lua` checks every state on seven screen sizes for nodes that leave the screen or overlap, and that both the hero and the shelf are present.
+On a device the layout measures text with KOReader's own shaping (`TextBoxWidget`), so the boxes match the glyphs. In previews and tests it uses an estimate. `spec/home_spec.lua` checks every state on several screen sizes, portrait and landscape, for nodes that leave the screen or overlap, that the book and the shelf are present, and that a D-pad can reach every target.
 
 ## Refresh as a budget
 

@@ -15,7 +15,7 @@ If you own a paperback of a public-domain book available from [Standard Ebooks](
 
 ## Translate
 
-1. Copy `sereno.koplugin/sereno/l10n/es.lua` to your language code (for example `fr.lua`).
+1. Copy `sereno.koplugin/sereno/l10n/es.lua` to your language code (for example `nl.lua`; Spanish, Portuguese, French, German and Italian are done).
 2. Translate the values. Keep `%1`, `%2`… as they are.
 3. Add the code to `available` in `sereno/l10n.lua` and to `LANGS` in `spec/l10n_spec.lua`.
 4. Run `luajit tools/msgids.lua` to see every source string, and `luajit spec/run.lua` to check nothing is missing.

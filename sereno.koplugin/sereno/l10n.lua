@@ -13,7 +13,7 @@ Usage:
 local ok_gettext, gettext = pcall(require, "gettext")
 
 local L10n = {
-    available = { es = true, pt = true },
+    available = { es = true, pt = true, fr = true, de = true, it = true },
     catalogue = {},
     lang = nil,
 }

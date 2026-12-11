@@ -98,7 +98,7 @@ local function hero(nodes, t, model, copy, x, y, w, h)
         ty = one(nodes, t, { id = "hero_author", x = tx, y = ty + t:space(1), w = tw, text = book.authors, style = "caption",
             color = "secondary" })
     end
-    ty = ty + t:space(3)
+    ty = ty + t:space(2)
     local bar_h = math.max(t.rule * 2, math.floor(t:mm(1)))
     if (book.percent or 0) > 0 and ty + bar_h <= bottom then
         nodes[#nodes + 1] = { kind = "bar", id = "hero_bar", x = tx, y = ty, w = tw, h = bar_h, fraction = book.percent }
@@ -122,7 +122,9 @@ local function today(nodes, t, model, copy, x, y, w)
     local lw = Layout.textWidth(t, head, "micro_bold") + t:space(3)
     one(nodes, t, { id = "today_label", x = x, y = cy + t.type.body.line - t.type.micro.line - t:space(1), w = lw,
         text = head, style = "micro_bold", color = "secondary" })
-    local bw = math.floor(w * 0.2)
+    -- the bar takes what the words leave, between 8 mm and a fifth of the width
+    local words_w = Layout.textWidth(t, copy.today_line or "", "body")
+    local bw = math.floor(math.max(t:mm(8), math.min(w * 0.2, w - lw - words_w - t:space(4))))
     one(nodes, t, { id = "today_line", x = x + lw, y = cy, w = w - lw - bw - t:space(3), text = copy.today_line or "",
         style = "body" })
     local mins = math.floor((g.today_secs or 0) / 60)
@@ -183,14 +185,21 @@ function Dashboard.layout(t, model, copy)
 
     local room = bottom - y
     -- the book gets about 40% of the page, the shelf the rest
-    local hero_h = model.hero and math.floor(room * 0.42) or math.floor(room * 0.3)
+    -- small screens give the shelf a little more, so its covers stay readable
+    local share = t.height_mm < 125 and 0.4 or 0.45
+    local hero_h = model.hero and math.floor(room * share) or math.floor(room * 0.3)
     hero(nodes, t, model, copy, x, y, w, hero_h)
     y = rule(nodes, t, "hero_rule", x, y + hero_h + t:space(3), w)
     if model.goal then
         y = today(nodes, t, model, copy, x, y + t:space(1), w)
         y = rule(nodes, t, "today_rule", x, y + t:space(1), w)
     end
-    shelf(nodes, t, model, copy, x, y + t:space(4), w, bottom, t:mm(110) < w and 5 or 4, 1)
+    -- a second row of covers when a tall screen has room for full-size covers in both
+    local cols = t:mm(110) < w and 5 or 4
+    local cw = (w - (cols - 1) * t:space(3)) / cols
+    local need = 2 * (cw * 1.5 + t.type.caption.line + t:space(1)) + t:space(3) + t.type.micro.line + t:space(2)
+    local rows = (bottom - y - t:space(4)) >= need and #(model.shelf or {}) > cols and 2 or 1
+    shelf(nodes, t, model, copy, x, y + t:space(4), w, bottom, cols, rows)
     return nodes
 end
 

@@ -6,43 +6,37 @@
 
 Sereno is a KOReader plugin that replaces the interface you see every day:
 
-- **A home screen of tiles:** the book you're reading, Library and Apps, what's up next, your own short task list, today's reading against a daily goal, and this week's reading time.
-- **A complete shell:** Library, Reading, Collections, Stats, Import, Search and Tasks behind one tab bar. You never fall back into KOReader's file browser unless you ask for it.
-- **Quick controls:** swipe down from the top edge for Wi-Fi, night mode, the light, rotation, restart, sleep, and brightness and warmth sliders.
-- **One settings screen:** Sereno's own tab (the book mark) next to all of KOReader's tabs, unchanged, so every KOReader option still works and nothing Sereno adds gets mixed into KOReader's pages.
-- **Sleep screens that keep working:** KOReader's own sleep screen options (covers, your images and folders, messages) are untouched, and Sereno adds an optional cover-and-progress sleep screen.
+- **A simple home screen:** the book you're reading, today's reading against a daily goal, and a shelf of covers. Four tabs: Home, Library, Stats and Search. You never fall back into KOReader's file browser unless you ask for it.
+- **The Kindle's Aa panel:** Themes, Font (Font Family, Bold, Size), Layout and More, at the bottom of the page.
+- **Bars in the book, like a Kindle's:** tap the top or bottom of a page. At the top, *Back to My Books*, rotation, the light, **Aa**, settings and more. At the bottom, *PAGE 141 OF 3,255*, a slider, chapter skips, the chapter (to the contents), bookmarks and search.
 - **A book page:** the title as a running head and the page number at the foot, like a printed book.
-- **Reading statistics** and **Import** as tabs of their own: send books from a browser over Wi-Fi (KOReader stays open), from calibre, or from OPDS catalogs such as Project Gutenberg and Standard Ebooks.
-- **Bars in the book, like a Kindle's:** tap the top or bottom of a page. At the top, *Back to My Books*, rotation, the light, **Aa**, settings and more. At the bottom, *PAGE 141 OF 3,255*, a slider with the page in its knob, chapter skips, the chapter (to the contents), bookmarks and search.
-- **The Aa panel drops down under the top bar:** font face, and sliders for font size, line spacing and margins (in nine steps), and justification (Publisher, left, justified). *Advanced* opens the full panel with themes, bold and the page style.
-- **Designed from the physical size of your screen**, not its pixel count.
-- **Print-like page counts, word counts and readability** for every book in your library, computed without opening the books.
+- **Quick controls:** swipe down from the top edge for Wi-Fi, night mode, the light, rotation, restart, sleep, exit, and brightness and warmth sliders.
+- **Reading statistics** from KOReader's own Reading statistics, and *time left* at your own pace.
+- **One settings screen:** Sereno's own tab next to all of KOReader's tabs, unchanged.
+- **Sleep screens that keep working:** KOReader's own sleep screen options are untouched, and Sereno adds an optional cover-and-progress sleep screen.
+- **Print-like page counts, word counts and readability** for every book in your library.
 - **Tiered menus** that hide what you don't need, using KOReader's own menu-order mechanism.
+- **In English, Spanish, Portuguese, French, German and Italian.**
 
-![Home, Library, quick controls and the bars in a book, on a Kindle Paperwhite](docs/images/shell/shell-paperwhite.png)
+![Home, Library, quick controls, a book page and the Aa panel, on a Kindle Paperwhite](docs/images/shell/shell-paperwhite.png)
 
-![The home screen while reading, after finishing a book, and before starting one](docs/images/states.png)
-
-![The same home screen on a 6" Kindle, a Kindle Scribe and a colour screen](docs/images/devices.png)
-
-![The home screen drawn by KOReader's own widget code on a Paperwhite, a 6" Kindle and a Scribe](docs/images/real-devices.png)
-
-*The last row is not a mock-up. `tools/korender` draws it with KOReader's own blitbuffer, FreeType fonts, TextBoxWidget and IconWidget, and Sereno's HomeScreen widget.*
-
-*Previews rendered by `tools/preview.lua`: a Kindle Paperwhite 5 (top), then a 6" Kindle, a Kindle Scribe and a colour e-ink screen. The covers are the real ones, taken out of each EPUB by Sereno's own reader, from [Standard Ebooks](https://standardebooks.org) editions.*
+*Drawn by `tools/korender` with KOReader's own widget code (blitbuffer, FreeType fonts, TextBoxWidget, IconWidget) and Sereno's widgets. Covers are from [Standard Ebooks](https://standardebooks.org) editions.*
 
 **What's on the home screen**, from top to bottom:
-- **Status line:** the clock; the light (quick controls), Wi-Fi (tap to switch), battery, refresh and search.
-- **The date,** with three buttons: settings, Apps (every place in Sereno as a tile) and **+** (Import).
-- **Continue reading:** the book's cover, title, author and progress. Next to it, **Library** and **Apps**.
-- **Up next:** the next book on your shelf. **Tasks:** a short list you keep yourself (tap to tick, hold to delete).
-- **Today:** minutes read today against a daily goal (tap to choose 10 minutes to 2 hours), with a bar and your streak of days in a row. **This week:** your reading time each day. Both come from KOReader's Reading statistics.
+- **Header:** a greeting, the date, the clock and the battery. Tap it for the quick controls.
+- **Continue reading:** the book's cover, title, author, progress bar, page and time left.
+- **Today:** minutes read today against your daily goal, and your streak of days in a row. Tap it to choose a goal from 10 minutes to 2 hours.
+- **On your shelf:** your other books in progress, then a collection you pick (*To read*, say), then new books. *See all* opens the Library.
+- **Tabs:** Home, Library, Stats, Search.
+
+In landscape, the book is on the left and the rest on the right. On a Kindle without a touch screen, the D-pad moves a focus ring, *Press* opens and *Menu* shows a book's pages and readability. The Home key always brings you back here.
 
 ## Getting around
 
 | Where | Gesture | What you get |
 |---|---|---|
-| Anywhere in Sereno | Tap a tab | Home, Library (folders and covers), Reading (books in progress first), Collections, Search |
+| Anywhere in Sereno | Tap a tab | Home, Library (folders, covers and collections), Stats, Search |
+| In a book | Tap **Aa** | Themes, Font, Layout and More, like the Kindle |
 | Library and other tabs | Swipe ← / → | Next or previous page of covers (e-ink pages, no scrolling) |
 | Library | Tap *Title ▾* | Sort by title, author or most recent |
 | Any book | Hold | Pages, words and readability |
@@ -54,19 +48,13 @@ Everything goes through KOReader's public extension points: the bars are touch z
 
 ![The same screens on a 6" Kindle](docs/images/shell/shell-kindle-basic.png)
 
-### Stats and Import
+### Stats
 
-**Stats** shows what KOReader's Reading statistics plugin records: the book you're reading (days of reading, time read, progress and time left at your own pace), pages and time a day over the last week, days in a row, today, the last seven days as bars, and all-time totals. Sereno only reads that database.
+**Stats** shows what KOReader's Reading statistics plugin records: the book you're reading (days of reading, time read, progress and time left at your own pace), pages and time a day over the last week, days in a row, today, the last seven days as bars, and all-time totals. Sereno only reads that database. Your reading speed for *time left* is learned from it too, once you have read for half an hour.
 
-**Import** brings books in three ways (a cable doesn't work while KOReader is open on a Kindle: Amazon's USB drive mode only starts once KOReader is closed):
+To add books, copy them to the reader's `documents` folder with a cable while KOReader is closed, or use KOReader's own calibre and OPDS tools (*KOReader menu* in the quick controls).
 
-- **From a browser, over Wi-Fi.** The reader shows an address and a 4-digit code. On a computer or phone on the same Wi-Fi, open the address, type the code and drop books in. KOReader stays open, and the books appear in the Library. The upload page runs only while that screen is open: the reader stays awake meanwhile, and *Stop* closes everything (on a Kindle, it also closes the firewall port it opened, as KOReader's SSH plugin does). Only e-book files are accepted, and a book is renamed into place only once it has arrived whole.
-- **Calibre, wirelessly**, through KOReader's calibre plugin (start the wireless device connection in calibre, then tap).
-- **Online catalogs (OPDS)**, through KOReader's OPDS browser: Project Gutenberg, Standard Ebooks, your calibre content server, or any catalog you add.
-
-![The upload page in a browser](docs/images/shell/upload-page.png)
-
-![Stats and Import on a Kindle Paperwhite](docs/images/shell/stats-paperwhite.png)
+![Stats and Search on a Kindle Paperwhite](docs/images/shell/stats-paperwhite.png)
 
 ### Settings and sleep screen
 

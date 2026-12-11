@@ -1,26 +1,34 @@
 # Changelog
 
-## 0.5.0 (2026-11-04)
+## 0.5.0 (2026-12-11)
+
+A simpler Sereno: fewer screens, each one useful.
 
 ### Added
-- **A book page:** the book's title in spaced capitals at the top of every page and the page number centred at the foot, as in a printed book, with margins to hold them. Drawn as a KOReader view module; KOReader's status bar is hidden meanwhile and given back when you choose *Layout → Page style → Status bar*.
-- **Stats tab:** from KOReader's own Reading statistics: the book you're reading (days of reading, time read, progress, time left at your own pace), pages a day and time a day over the last week, days in a row, today's pages and time, the last seven days as bars, and all-time totals. Read-only; Sereno never writes to KOReader's database.
-- **Import tab:** books from calibre over Wi-Fi (KOReader's calibre plugin) and online catalogs (KOReader's OPDS browser: Project Gutenberg, Standard Ebooks, your calibre content server, catalogs you add).
-- **Send books from a browser, over Wi-Fi, without leaving KOReader:** the reader shows an address and a code; open it on a computer or phone on the same Wi-Fi and drop books in. A small upload server (`sereno/transfer/`) runs only while that screen is open, keeps the reader awake, opens and closes the Kindle's firewall port, accepts only e-book files and writes each one under a temporary name until it has arrived whole.
-
-- **A home screen of tiles:** Continue reading, Library, Apps, Up next, Tasks, Today and This week, under a status line and the date with settings, Apps and Import buttons. *Apps* shows every place in Sereno as tiles; *Tasks* is a short list you keep yourself; *Today* shows today's reading against a daily goal you choose, with your streak.
+- **A simple home screen:** the book you're reading (cover, progress, time left), *Today* (minutes read against a daily goal you choose, and your streak), and a shelf of covers. Tap the header for the quick controls.
+- **The Kindle's Aa panel**, at the bottom of the page: *Themes* (the current one ticked, *Save Current Settings*, *Manage Themes* to rename or delete yours), *Font* (Font Family, Bold and Size bars), *Layout* (page, alignment, page style), and *More* (pages or locations, paragraph style, and KOReader's own text settings).
 - **Bars in the book like a Kindle's:** *Back to My Books*, rotation, the light, **Aa**, settings and *…* at the top; *PAGE x OF y*, a slider with the page in its knob, chapter skips, the chapter, bookmarks and search at the bottom.
-- **Aa drops down under the top bar:** font face, sliders for size, line spacing and margins (nine steps), and justification (Publisher, left, justified). *Advanced* opens the full panel.
+- **A book page:** the book's title in spaced capitals at the top of every page and the page number centred at the foot, as in a printed book. KOReader's status bar is hidden meanwhile and given back with *Aa → Layout → Page style → Status bar*.
+- **Stats tab:** from KOReader's own Reading statistics: this book's days, time read and time left; pages and time a day; days in a row; the last seven days; all-time totals. Read-only.
+- **Your own reading speed** for *time left*, learned from KOReader's statistics once there is half an hour of reading ([#6](https://github.com/whoismjanyway/sereno/issues/6)).
+- **A collection you pick** (*To read*, say) fills the home shelf before new books ([#8](https://github.com/whoismjanyway/sereno/issues/8)).
+- **The Home key** opens Sereno's home screen ([#9](https://github.com/whoismjanyway/sereno/issues/9)).
+- **D-pad focus** on the home screen, for Kindles without a touch screen ([#11](https://github.com/whoismjanyway/sereno/issues/11)).
+- **Landscape home screen:** the book on the left, today and a two-by-two shelf on the right ([#12](https://github.com/whoismjanyway/sereno/issues/12)).
+- **French readability:** French syllable rules and the Kandel–Moles formula ([#15](https://github.com/whoismjanyway/sereno/issues/15)).
+- **Translations:** Brazilian Portuguese (thanks @eg2w45y3, [#16](https://github.com/whoismjanyway/sereno/pull/16)), French, German and Italian ([#14](https://github.com/whoismjanyway/sereno/issues/14)).
+- [`docs/shell-api-proposal.md`](docs/shell-api-proposal.md): hooks KOReader could add so interface plugins stop patching ([#13](https://github.com/whoismjanyway/sereno/issues/13)).
+
+### Changed
+- Four tabs: Home, Library, Stats and Search. Collections are the Library's first tile.
 
 ### Removed
-- Import by cable: on a Kindle, Amazon's USB drive mode only starts once KOReader is closed, so it couldn't work from inside Sereno.
+- The Import tab, sending books over Wi-Fi and by cable. Calibre and OPDS are still in KOReader's own menu.
+- The Reading tab (the Library sorts by *Recent*).
 
 ### Fixed (from testing 0.4 on a Kindle)
 - **Exit didn't leave KOReader.** KOReader quits once no window is open; its Exit closed the file manager but Sereno's home screen stayed open, so KOReader kept running. Sereno's windows now close with the file manager, and the quick controls have an *Exit* button.
-- **KOReader's file browser showed after reading.** After a book closed, Sereno opened its home screen a moment after KOReader had painted its file browser. It now opens while KOReader is showing the file manager (on its Show event), before anything is painted.
-
-### Changed
-- The tab bar is Home, Library, Reading, Stats, Import and Search; Collections are the Library's first tile.
+- **KOReader's file browser showed after reading.** Sereno now opens its home screen while KOReader is showing the file manager (on its Show event), before anything is painted.
 
 ## 0.4.0 (2026-11-03)
 
